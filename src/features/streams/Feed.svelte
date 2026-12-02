@@ -57,7 +57,7 @@
   let inPlaceReloadRevision = $state(0)
   let identity = $derived(feedKey(chain, filter))
   // One delay spans the page read and its cards preparing their first display.
-  const spinnerReady = untrack(() => waited) ?? loadingDelay(() => identity)
+  const spinnerReady = loadingDelay(() => page, untrack(() => waited))
   const { list } = postList('loading posts…', () => paging ? pagingSpinner() : spinnerReady())
   $effect(() => {
     const current = chain, selection = filter
@@ -173,7 +173,7 @@
 </script>
 
 {#snippet loadingPosts()}
-  {#if spinnerReady()}<Loading label="loading posts…" overlay />{/if}
+  <Loading label="loading posts…" waited={spinnerReady} overlay />
 {/snippet}
 
 {#if request}

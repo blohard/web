@@ -1,6 +1,5 @@
 <script lang="ts">
   import Loading from '../../shared/Loading.svelte'
-  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import { onDestroy, untrack, type Snippet } from 'svelte'
   import { KeyPage, keyQuote } from './key-page.svelte'
   import Eth from '../../shared/Eth.svelte'
@@ -25,7 +24,7 @@
   // The parent remounts this view for a different chain, creator or wallet account.
   const deployment = untrack(() => keyDeployment(chain))
   const api = untrack(() => deployment ? keyMarket(chain, deployment) : null)
-  const spinnerReady = loadingDelay(() => loadingContent ? null : api)
+  const initialRefresh = untrack(() => refreshRevision)
   const page = untrack(() => new KeyPage(api, creator, wallet.account ?? zeroAddress,
     `blohard.account-keys.trade/${chain.id}/${deployment?.address}/${creator}/${wallet.account}`, 'trade'))
   const tracking = page.tracking
@@ -152,8 +151,8 @@
   {#if !api}
     <p>the account-key market is not configured on this chain.</p>
   {:else if loading && !accountState}
-    {#if loadingContent}{@render loadingContent()}
-    {:else if spinnerReady()}<Loading label="loading account keys…" />{/if}
+    {#if loadingContent && page.readRevision === 0 && refreshRevision === initialRefresh}{@render loadingContent()}
+    {:else}<Loading label="loading account keys…" />{/if}
   {:else if accountState && !accountState.active}
     <p>this account has not activated keys.</p>
   {:else if accountState}

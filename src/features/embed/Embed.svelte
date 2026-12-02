@@ -16,6 +16,8 @@
   import mark from '../../assets/whale-mark.jpg'
   import Replies from '../streams/Replies.svelte'
   import Retained from '../../shared/Retained.svelte'
+  import PostListRow from '../../shared/PostListRow.svelte'
+  import { postList } from '../../shared/post-list.svelte'
 
   const params = new URLSearchParams(location.search)
   const chainId = Number(params.get('chain'))
@@ -35,6 +37,7 @@
     const { record: m, gate, replies } = await readRoot(sessions, chain, id)
     return { chain, replies, ending: endingOf(gate), closed: isClosedReplyRule(chain, gate, gates.author(chain, m.author)), deactivated: isDeactivated(gate, gates.author(chain, m.author)) }
   }
+  postList('loading the discussion…')
   const discussion = embedDiscussion(load)
   $effect(() => watchHostPolicy())
 
@@ -92,7 +95,8 @@
 </script>
 
 <div class="embed" {@attach framed}>
-  <Retained request={discussion.page} loading="loading the discussion…" onretry={discussion.refresh}>
+  <Retained request={discussion.page} onretry={discussion.refresh}>
+    {#snippet loading()}<PostListRow pending />{/snippet}
     {#snippet children(p)}
     {@const count = p.replies.counts.get(id!) ?? 0}
     {@const open = !p.ending && !p.deactivated && !p.closed}

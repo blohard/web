@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import Loading from '../../shared/Loading.svelte'
   import { onDestroy, untrack } from 'svelte'
   import { zeroAddress } from 'viem'
@@ -14,7 +15,7 @@
   import { burstKeys } from './key-burst'
   import type { ChainInfo } from '../../lib/types'
 
-  let { chain, refreshRevision = 0 }: { chain: ChainInfo; refreshRevision?: number } = $props()
+  let { chain, refreshRevision = 0, opening }: { chain: ChainInfo; refreshRevision?: number; opening?: () => boolean } = $props()
   // The parent remounts this view when its chain, mode or wallet account changes.
   const deployment = untrack(() => keyDeployment(chain))
   const market = untrack(() => wallet.account && deployment ? keyMarket(chain, deployment) : null)
@@ -26,6 +27,7 @@
   let initial = $state('0')
   const account = $derived(page.account.value())
   const loading = $derived(page.account.pending)
+  const waited = loadingDelay(() => loading ? `${refreshRevision}/${page.readRevision}` : null, untrack(() => opening))
   const pending = $derived(tracking.hash)
   const busy = $derived(tracking.busy)
   const inputError = $derived.by(() => { try { initialKeyAmount(initial); return null } catch (e) { return explain(e) } })
@@ -68,7 +70,7 @@
   {:else if !wallet.account}
     <p>connect your wallet to view or activate your account keys.</p>
   {:else}
-    {#if loading && !account}<Loading label="checking your account keys…" />{/if}
+    {#if loading && !account}<Loading label="checking your account keys…" {waited} />{/if}
     {#if account?.active}
       <h3>account keys active</h3>
       <dl>

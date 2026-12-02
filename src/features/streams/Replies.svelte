@@ -16,6 +16,7 @@
   import InlineReply from '../publishing/InlineReply.svelte'
   import Replies from './Replies.svelte'
   import PostListRow from '../../shared/PostListRow.svelte'
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import ReplyLoading from './ReplyLoading.svelte'
   import StreamBranch from './StreamBranch.svelte'
   import StreamReply from './StreamReply.svelte'
@@ -85,7 +86,7 @@
     remaining?: Snippet<[Posted[], bigint?, boolean?]>
   } = $props()
   const box = untrack(() => replying.box())
-  postList()
+  const listContext = postList()
   if (untrack(() => direct || depth > 0)) startRowGroup()
   const displays = firstDisplayGroup()
   let prepared = $state(false)
@@ -142,6 +143,9 @@
     return slice
   }
   let request = $derived(load(data, requested, reveal, omit, again))
+  // The opening may already be waiting on a parent. Paging and retries start
+  // their own wait, shared by the reply button and the cards being prepared.
+  const replyWait = loadingDelay(() => request, untrack(() => waited ?? (onloading ? undefined : listContext.waited)))
   $effect(() => rows.watch(request, identity))
   let slice = $derived(rows.value(identity))
   let error = $derived(rows.failure(identity))
@@ -193,7 +197,7 @@
   onDestroy(saveView)
 </script>
 
-{#snippet reading()}<ReplyLoading {onloading} {waited} />{/snippet}
+{#snippet reading()}<ReplyLoading {onloading} waited={replyWait} />{/snippet}
 {#if !error && (!slice || (rowx && !prepared))}
   <PostListRow pending loading={reading} />
 {/if}
@@ -207,7 +211,7 @@
   {#each visible as r, i (r.id)}
     {@const n = children.counts.get(r.id) ?? 0}
     {@const isOpen = n > 0 && !endingOf(gates.message(chain, r.id)) && (rowx ? rowx.isOpen(r.id) : open[r.id.toString()] === true)}
-    <PostListRow loading={i === 0 && onloading ? reading : undefined}>
+    <PostListRow waited={replyWait} loading={i === 0 && onloading ? reading : undefined}>
       {#if r.id === slice.tailStart}
         <p class="dim small expander">{#if r.id === reveal}your new reply is below. {/if}use “show more” to read the replies in between.</p>
       {/if}

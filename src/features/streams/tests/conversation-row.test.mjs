@@ -64,7 +64,7 @@ for (const failed of [false, true]) for (const firstParent of [1, 3]) {
     if (failed || firstParent !== 1) assert.match(html, label)
     else assert.doesNotMatch(html, /in reply to (?:<span[^>]*>[^<]*<\/span> )?#1/, 'the loading placeholder already names the parent')
     assert.doesNotMatch(html, /in reply to (?:<span[^>]*>[^<]*<\/span> )?#4/, 'the siblings already show their parent')
-    assert.equal(html.includes('loading #1'), !failed)
+    assert.equal(html.includes('row-placeholder'), !failed)
   })
 }
 
@@ -118,7 +118,7 @@ test('an omitted parent has one context link without reply controls', async t =>
   assert.match(previewed, new RegExp(`href="/p/${mock.chain.id}/1">in reply to (?:<span[^>]*>[^<]*</span> )?#1`))
   assert.deepEqual(ids(previewed), [5, 6, 7])
   assert.doesNotMatch(previewed, /class="[^"]*reply-count/)
-  assert.doesNotMatch(previewed, /loading #1/)
+  assert.doesNotMatch(previewed, /row-placeholder/)
   assert.equal(separators(previewed)[0][1], false)
 })
 

@@ -90,6 +90,14 @@
     if ('chainId' in r) return host.chain(r.chainId) ?? null
     return selected
   })
+  const keyIdentity = $derived.by(() => {
+    const r = router.route, chain = routeChain
+    if (!chain) return null
+    if (r.kind === 'keys') return `keys/${chain.id}/${chain.contract}/${r.about ? 'about' : wallet.account}`
+    if (r.kind === 'keyring') return `keyring/${chain.id}/${chain.contract}/${r.address}/${host.keyringMarket(chain.id)}/${!!r.holders}`
+    return null
+  })
+  const keyOpening = loadingDelay(() => keyIdentity)
   /** The chain the page shows: the one its route names when this host serves it, otherwise the selector's. */
   let shownChain = $derived(routeChain ?? selected)
   /** The chain on screen spends test tokens; the page says so in large outline. */
@@ -187,26 +195,26 @@
     {:else if router.route.kind === 'keys' && routeChain && router.route.about}
       <!-- The explainer is static text: it loads without the market code. -->
       {#await import('./features/keys/AccountKeysAbout.svelte')}
-        <Loading label="loading account keys…" />
+        <Loading label="loading account keys…" waited={keyOpening} />
       {:then page}
-        {#key `${routeChain.id}/${routeChain.contract}`}<page.default chain={routeChain} />{/key}
+        {#key keyIdentity}<page.default chain={routeChain} />{/key}
       {:catch}
         <Notice kind="err">could not load account keys. reload the page to try again.</Notice>
       {/await}
     {:else if router.route.kind === 'keys' && routeChain}
       {#await import('./features/keys/AccountKeys.svelte')}
-        <Loading label="loading account keys…" />
+        <Loading label="loading account keys…" waited={keyOpening} />
       {:then page}
-        {#key `${routeChain.id}/${routeChain.contract}/${wallet.account}`}<page.default chain={routeChain} {refreshRevision} />{/key}
+        {#key keyIdentity}<page.default chain={routeChain} {refreshRevision} opening={keyOpening} />{/key}
       {:catch}
         <Notice kind="err">could not load account keys. reload the page to try again.</Notice>
       {/await}
     {:else if router.route.kind === 'keyring' && routeChain}
       {#await import('./features/keys/KeyringManagement.svelte')}
-        <Loading label="loading keyring…" />
+        <Loading label="loading keyring…" waited={keyOpening} />
       {:then page}
-        {#key `${routeChain.id}/${routeChain.contract}/${router.route.address}/${host.keyringMarket(routeChain.id)}/${router.route.holders ?? false}`}
-          <page.default chain={routeChain} account={router.route.address} market={host.keyringMarket(routeChain.id)} initialSide={router.route.holders ? 'holders' : 'holding'} {refreshRevision} />
+        {#key keyIdentity}
+          <page.default chain={routeChain} account={router.route.address} market={host.keyringMarket(routeChain.id)} initialSide={router.route.holders ? 'holders' : 'holding'} {refreshRevision} opening={keyOpening} />
         {/key}
       {:catch}
         <Notice kind="err">could not load keyring. reload the page to try again.</Notice>

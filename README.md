@@ -112,8 +112,10 @@ check previews, expanded replies and open editors at desktop and phone widths.
 Temporary status messages must not add or remove rows that move the page. Reuse
 an existing status area with stable dimensions, or use an overlay. Check the
 transition into and out of loading at desktop and phone widths, including its
-effect on automatic scrolling. Use `shared/loading-delay.svelte.ts` for the 300 ms
-spinner delay, keeping one operation identity across consecutive loading steps.
+effect on automatic scrolling. `shared/Loading.svelte` reserves its space and waits
+300 ms before showing a spinner. For a multi-stage read, pass the same `waited`
+clock through each stage. Start a new clock for a new operation, including a retry.
+Wallet prompts and busy controls update immediately. Use `loadingDelay` for their visual indicator.
 Keep actionable restrictions and errors readable.
 
 ## Tests and checks

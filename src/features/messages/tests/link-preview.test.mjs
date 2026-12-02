@@ -184,7 +184,7 @@ test('text is always visible, but only own and followed authors get an image ele
   const followed = await renderComponent('features/messages/LinkPreview.svelte', props)
   assert.ok(followed.includes('<img') && followed.includes('referrerpolicy="no-referrer"'))
   assert.ok(followed.includes('>hide<') && !followed.includes('show image'), 'a shown image offers only hide')
-  assert.ok(followed.includes('loading image…'), 'a shown image has a spinner under it until it arrives')
+  assert.ok(followed.includes('image-wait') && !followed.includes('loading image…'), 'the thumbnail reserves its spinner cell during the initial wait')
   follows.addresses = []
   wallet.account = author
   assert.ok((await renderComponent('features/messages/LinkPreview.svelte', props)).includes('<img'))

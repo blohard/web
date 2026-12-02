@@ -28,8 +28,6 @@
   let { chain, refreshRevision = 0 }: { chain: ChainInfo; refreshRevision?: number } = $props()
   const place = visitPlace()
   let identity = $derived(`notifications/${chain.id}/${wallet.account}`)
-  const spinnerReady = loadingDelay(() => wallet.account ? identity : null)
-  postList('reading notifications…', spinnerReady)
 
   const activity = $derived(wallet.account ? new NotificationActivity(host.status?.chains ?? [chain], wallet.account, host.status?.keyrings) : null)
   // Only explicit refreshes reset the trade cursor; loading older rows keeps the same head.
@@ -52,6 +50,9 @@
     return activity && visit ? activity.load(requested, refreshToken).then(list => ({ ...list, visit })) : null
   })
 
+  const spinnerReady = loadingDelay(() => references)
+  postList('reading notifications…', spinnerReady)
+
   // Sample the new page only on an explicit refresh, not on local reloads or paging.
   let gateRefreshReady = $derived.by(() => {
     void refreshRevision
@@ -69,7 +70,7 @@
 </script>
 
 {#snippet loadingNotifications()}
-  {#if spinnerReady()}<Loading label="reading notifications…" overlay />{/if}
+  <Loading label="reading notifications…" waited={spinnerReady} overlay />
 {/snippet}
 
 {#if !wallet.account}

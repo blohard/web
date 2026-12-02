@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import type { Address } from 'viem'
   import { postReplyRuleView } from './post-reply-rule-view.svelte'
   import { replyRuleLabel } from '../publishing/reply-rules'
@@ -15,6 +16,7 @@
     onsave: (gate: Address, onProgress?: (note: string) => void) => void | Promise<void>
   } = $props()
   const view = postReplyRuleView(() => ({ chain, address, gate, postId, disabled, onsave }))
+  const actionSpinner = loadingDelay(() => view.saving ? true : null)
 </script>
 
 {#if view.visible && (chain.blocking || chain.closed_gate)}
@@ -47,7 +49,7 @@
       {#if view.readFailed}<p class="err">could not read your account rule. <button onclick={view.refresh} disabled={view.busy}>try again</button></p>{/if}
       <!-- A draft's choice is instant, so its line appears only to report a failure. A post's change is a transaction, with room kept for its stages. -->
       {#if postId !== null || view.note}
-        <p class="operation-status transaction-status" class:working={view.saving} role="status" class:err={view.note && !view.note.ok}>{view.note?.text ?? (view.saving ? 'check your wallet…' : '')}</p>
+        <p class="operation-status transaction-status" class:working={actionSpinner()} role="status" class:err={view.note && !view.note.ok}>{view.note?.text ?? (view.saving ? 'check your wallet…' : '')}</p>
       {/if}
     </div>
   {/if}

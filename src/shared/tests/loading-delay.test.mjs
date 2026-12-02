@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import { reactiveFixture } from '../../../scripts/svelte-test.mjs'
 const { spinner, flushSync } = await reactiveFixture(new URL('./fixtures/loading-delay.svelte.ts', import.meta.url))
 
-function fixture(t) {
+function fixture(t, opening) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const view = spinner()
+  const view = spinner(opening)
   t.after(view.stop)
   const set = key => { view.set(key); flushSync() }
   const tick = ms => { t.mock.timers.tick(ms); flushSync() }
@@ -30,6 +30,14 @@ test('switches cancel old timers and returning to an earlier identity starts fre
   tick(100); assert.equal(view.ready, false, 'the cancelled B timer cannot reveal A')
   tick(200); assert.equal(view.ready, true)
   set(null); set('A'); assert.equal(view.ready, false, 'another paging operation gets its own delay')
+})
+
+test('only the first operation inherits an opening clock, even when its key returns', t => {
+  const { view, set, tick } = fixture(t, () => true)
+  set('first'); assert.equal(view.ready, true)
+  set('second'); tick(299); assert.equal(view.ready, false)
+  tick(1); assert.equal(view.ready, true)
+  set(null); set('first'); assert.equal(view.ready, false)
 })
 
 test('unmount cancels the pending indicator', t => {

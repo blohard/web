@@ -3,14 +3,15 @@
   import { firstDisplayGroup, postList, rowGroup } from './post-list.svelte'
   import Loading from './Loading.svelte'
 
-  let { feedId, pending = false, loading, children }: {
+  let { feedId, pending = false, loading, waited, children }: {
     feedId?: string
     /** A list page still being read occupies its place ahead of later cards. */
     pending?: boolean
+    waited?: () => boolean
     loading?: Snippet
     children?: Snippet
   } = $props()
-  const { list, label, waited } = postList()
+  const { list, label, waited: listWait } = postList()
   const group = rowGroup()
   const displays = firstDisplayGroup()
   let shown = $state(false)
@@ -26,7 +27,7 @@
 <div data-feed-row={feedId} use:mount class:staged={!shown} inert={!shown}>{@render children?.()}</div>
 {#if !shown && element && list.first === element}
   {#if loading}{@render loading()}
-  {:else}<div class="stream-opening">{#if waited()}<Loading {label} overlay />{/if}</div>{/if}
+  {:else}<div class="stream-opening"><Loading {label} waited={waited ?? listWait} overlay /></div>{/if}
 {/if}
 
 <style>

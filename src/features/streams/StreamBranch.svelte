@@ -54,7 +54,7 @@
   })
   // One wait covers reading the thread and its first list preparing, so the
   // reply count's spinner does not go out and come back between the two.
-  const waited = loadingDelay(() => ready ? null : identity)
+  const waited = loadingDelay(() => ready ? null : request)
 </script>
 
 {#snippet reading()}<ReplyLoading {onloading} {waited} />{/snippet}

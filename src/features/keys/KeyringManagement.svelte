@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import Loading from '../../shared/Loading.svelte'
   import AccountIdentity from '../../components/AccountIdentity.svelte'
   import { untrack } from 'svelte'
@@ -14,7 +15,7 @@
   import type { ChainInfo } from '../../lib/types'
   import KeyringBalances from './KeyringBalances.svelte'
 
-  let { chain, account, market, initialSide = 'holding', refreshRevision = 0 }: { chain: ChainInfo; account: Address | null; market: Address | null; initialSide?: KeyringSide; refreshRevision?: number } = $props()
+  let { chain, account, market, initialSide = 'holding', refreshRevision = 0, opening }: { chain: ChainInfo; account: Address | null; market: Address | null; initialSide?: KeyringSide; refreshRevision?: number; opening?: () => boolean } = $props()
   // App remounts this view when the account, chain, indexed market or entry tab changes.
   // Back and Forward return to the tab and page being read, and the bookmark to the row.
   const saved = untrack(() => router.visit.state<KeyringPlace>(`keyring/${chain.id}/${account}`, () => ({ side: initialSide, after: null, previous: [] }),
@@ -42,6 +43,7 @@
   $effect(() => refreshCue.cueChanges(() => view.changed))
   const page = $derived(view.shown)
   const error = $derived(view.page.failure(view.key))
+  const waited = loadingDelay(() => view.page.pending ? `${view.key}/${refreshRevision}/${retry}` : null, untrack(() => opening))
   const mine = $derived(wallet.is(account))
 </script>
 
@@ -76,7 +78,7 @@
         <p class="empty dim">{view.after ? 'no accounts on this page. return to the first page to see current holdings.' : view.side === 'holding' ? mine ? 'you hold no keys to other accounts yet' : 'this account holds no keys to other accounts yet' : 'no other key holders yet'}</p>
       {/if}
     {:else if view.page.pending}
-      <Loading label="loading keyring…" />
+      <Loading label="loading keyring…" {waited} />
     {/if}
     {#if view.previous.length || page?.next}
       <nav class="pagination small" aria-label="keyring pages">

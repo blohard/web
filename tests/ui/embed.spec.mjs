@@ -1,5 +1,28 @@
 import { test, expect, card, stranger, deferred } from './host.mjs'
 
+for (const slow of [false, true]) test(`the ${slow ? 'slow' : 'fast'} discussion widget waits before showing its spinner`, async ({ page, host }) => {
+  host.post(1, 'Discussion topic')
+  const started = deferred(), release = deferred()
+  await page.route('**/api/status', async route => {
+    started.resolve(); await release.promise; await route.fallback()
+  })
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
+  const spinner = page.locator('.embed .spinner:visible')
+  try {
+    await page.goto('/embed.html?chain=84532&post=1')
+    await started.promise
+    await page.clock.runFor(299)
+    expect(await spinner.count()).toBe(0)
+    if (slow) {
+      await page.clock.runFor(1)
+      await expect(spinner).toHaveCount(1)
+    }
+  } finally { release.resolve() }
+  await expect(page.getByText('no comments yet')).toBeVisible()
+  await expect(spinner).toHaveCount(0)
+})
+
 test('the widget reloads on tab return but rechecks visible folds only on explicit refresh', async ({ page, host }) => {
   host.chain.blocklist = { registry: host.chain.contract, list: 'blocked' }
   host.post(1, 'Discussion topic')

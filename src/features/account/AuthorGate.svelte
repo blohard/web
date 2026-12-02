@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   // The account-wide reply rule. Settings owns the read of the rule and the
   // blocklist check, and hands in their state, so both cards share one retry.
   import type { Address } from 'viem'
@@ -11,6 +12,7 @@
   // held: an earlier account change may still land, so no other is sent.
   let { chain, address, keyStatus, blocklistEmpty = false, loading = false, failed = false, held = false }: { chain: ChainInfo; address: Address; keyStatus: KeyStatus; blocklistEmpty?: boolean; loading?: boolean; failed?: boolean; held?: boolean } = $props()
   const view = authorGateView(() => ({ chain, address, keyStatus, blocklistEmpty, loading, failed }))
+  const actionSpinner = loadingDelay(() => view.saving ? true : null)
 </script>
 
 <!-- Settings shows this only while the account is active; deactivation has its own card there. -->
@@ -28,7 +30,7 @@
     </select>
   </div>
   <p class="small dim">applies to posts without their own reply rule</p>
-  <p class="small operation-status transaction-status" class:working={view.saving} role="status" class:err={view.note && !view.note.ok}>{view.note?.text ?? (view.saving ? 'check your wallet…' : '')}</p>
+  <p class="small operation-status transaction-status" class:working={actionSpinner()} role="status" class:err={view.note && !view.note.ok}>{view.note?.text ?? (view.saving ? 'check your wallet…' : '')}</p>
 </div>
 
 <style>

@@ -81,6 +81,58 @@ test('keyring tab switches leave scrolling alone; Back restores the page', async
 })
 
 
+test('keyring opening shares one delay across the module and balances, then retries with a fresh delay', async ({ page, host }) => {
+  const market = host.chain.contract
+  await page.route('**/api/status', async route => {
+    const status = await (await host.answer(route.request())).json()
+    status.keyrings = [{ chain: host.chain.id, market, start_block: 0 }]
+    await route.fulfill({ json: status })
+  })
+  const moduleStarted = deferred(), moduleReady = deferred()
+  await page.route('**/src/features/keys/KeyringManagement.svelte*', async route => {
+    moduleStarted.resolve(); await moduleReady.promise; await route.continue()
+  })
+  const first = deferred(), retry = deferred(), balancesReady = deferred(), retryReady = deferred()
+  let failed = false
+  await page.route('**/keyring/*/balances?*', async route => {
+    if (!failed) {
+      first.resolve(); await balancesReady.promise
+      await route.fulfill({ status: 503, json: { code: 'busy' } })
+    } else {
+      retry.resolve(); await retryReady.promise
+      await route.fulfill({ json: { market, view: 'holding', active: true, own_balance: 1,
+        total: 0, next: null, checkpoint: host.at.checkpoint, entries: [] } })
+    }
+  })
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
+  const spinner = page.locator('main .spinner:visible')
+  try {
+    await page.goto(`/u/84532/${author}/keyring`)
+    await moduleStarted.promise
+    await page.clock.runFor(200)
+    expect(await spinner.count()).toBe(0)
+    moduleReady.resolve()
+    await first.promise
+    await page.clock.runFor(99)
+    expect(await spinner.count()).toBe(0)
+    await page.clock.runFor(1)
+    await expect(spinner).toHaveCount(1)
+    balancesReady.resolve()
+    const again = page.getByRole('button', { name: /try again/ })
+    await expect(again).toBeVisible()
+    await expect(spinner).toHaveCount(0)
+    failed = true
+    await again.click()
+    await retry.promise
+    await page.clock.runFor(299)
+    expect(await spinner.count()).toBe(0)
+    retryReady.resolve()
+    await expect(page.locator('.keyring-management .summary')).toContainText('0 accounts')
+    await expect(spinner).toHaveCount(0)
+  } finally { moduleReady.resolve(); balancesReady.resolve(); retryReady.resolve() }
+})
+
 test('the profile keys spinner waits through the lazy module load', async ({ page, host }) => {
   const started = deferred(), release = deferred()
   await page.route('**/src/features/keys/KeyMarket.svelte*', async route => {

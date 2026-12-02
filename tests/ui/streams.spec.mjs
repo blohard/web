@@ -221,6 +221,37 @@ test('a late stream poll cannot overwrite the thread refresh cue', async ({ page
   } finally { release.resolve() }
 })
 
+for (const path of ['/', '/p/84532/1']) for (const slow of [false, true]) {
+  test(`reloading ${path} with a ${slow ? 'slow' : 'fast'} host status waits before showing a spinner`, async ({ page, host }) => {
+    const body = 'A post visible after reload'
+    host.post(1, body)
+    await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+    await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
+    await page.goto(path)
+    await expect(page.getByText(body, { exact: true })).toBeVisible()
+
+    const started = deferred(), release = deferred()
+    await page.route('**/api/status', async route => {
+      started.resolve()
+      await release.promise
+      await route.fallback()
+    }, { times: 1 })
+    const spinners = page.locator('main .spinner:visible')
+    try {
+      await page.reload()
+      await started.promise
+      await page.clock.runFor(299)
+      expect(await spinners.count()).toBe(0)
+      if (slow) {
+        await page.clock.runFor(1)
+        await expect(spinners).toHaveCount(1)
+      }
+    } finally { release.resolve() }
+    await expect(page.getByText(body, { exact: true })).toBeVisible()
+    await expect(spinners).toHaveCount(0)
+  })
+}
+
 for (const slow of [false, true]) test(`opening a thread ${slow ? 'shows one spinner after 300 ms' : 'finishes without flashing a spinner'}`, async ({ page, host }) => {
   host.post(1, 'Open this post from Home')
   await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
@@ -586,9 +617,7 @@ for (const pageMs of [200, 350]) test(`show more posts shares one spinner delay 
   await expect(spinners).toHaveCount(0)
 })
 
-test('notifications share one spinner delay across the page read and card preparation', async ({ page, host }) => {
-  host.post(1, 'My post')
-  const reply = host.post(2, 'A notification body', { who: stranger, parent: 1 })
+async function notificationWallet(page) {
   await page.addInitScript(who => {
     window.ethereum = { on() {}, removeListener() {}, async request({ method }) {
       if (method === 'eth_accounts') return [who]
@@ -596,6 +625,12 @@ test('notifications share one spinner delay across the page read and card prepar
       throw Object.assign(new Error(`unsupported wallet method ${method}`), { code: 4200 })
     } }
   }, author)
+}
+
+test('notifications share one spinner delay across the page read and card preparation', async ({ page, host }) => {
+  host.post(1, 'My post')
+  const reply = host.post(2, 'A notification body', { who: stranger, parent: 1 })
+  await notificationWallet(page)
   const read = deferred(), body = deferred(), started = deferred(), bodyStarted = deferred()
   await page.route('**/notifications', async route => { started.resolve(); await read.promise; await route.fallback() })
   await page.route(`**/api/content/${reply.content_hash}?*`, async route => { bodyStarted.resolve(); await body.promise; await route.fallback() })
@@ -616,6 +651,34 @@ test('notifications share one spinner delay across the page read and card prepar
     await expect(card(page, 2)).toBeVisible()
     await expect(spinner).toHaveCount(0)
   } finally { read.resolve(); body.resolve() }
+})
+
+for (const notifications of [true, false]) test(`paging ${notifications ? 'notifications' : 'direct replies'} waits anew for the next card`, async ({ page, host }) => {
+  host.post(1, 'Root')
+  const next = notifications ? 2 : 22
+  const posts = Array.from({ length: 21 }, (_, i) => host.post(i + 2, `Reply ${i + 2}`, { who: stranger, parent: 1 }))
+  if (notifications) await notificationWallet(page)
+  const started = deferred(), release = deferred()
+  await page.route(`**/api/content/${posts[next - 2].content_hash}*`, async route => {
+    started.resolve(); await release.promise; await route.fallback()
+  })
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
+  await page.goto(notifications ? '/#/notifications' : '/p/84532/1')
+  const more = page.getByRole('button', { name: notifications ? /show more notifications/ : /show .*more repl/ })
+  const spinners = page.locator('main .spinner:visible')
+  try {
+    await expect(card(page, notifications ? 3 : 21)).toBeVisible()
+    await page.clock.runFor(1000)
+    await more.click()
+    await started.promise
+    await page.clock.runFor(299)
+    expect(await spinners.count()).toBe(0)
+    await page.clock.runFor(1)
+    await expect(spinners).toHaveCount(1)
+  } finally { release.resolve() }
+  await expect(card(page, next)).toBeVisible()
+  await expect(spinners).toHaveCount(0)
 })
 
 test('a stream row keeps one reply spinner from the thread read through its list preparing', async ({ page, host }) => {
@@ -753,7 +816,8 @@ for (const width of [1100, 390, 320]) for (const sponsored of [false, true]) tes
   await page.setViewportSize({ width, height: 900 })
   host.post(1, 'Already in the stream')
   const { signed, receipt, uploaded, text } = await publication(page, host)
-  await page.clock.install()
+  await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+  await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
   await page.goto('/')
   const composer = page.locator('.composer')
   const status = composer.locator('.transaction-status')
@@ -776,6 +840,11 @@ for (const width of [1100, 390, 320]) for (const sponsored of [false, true]) tes
   try {
     await composer.getByRole('button', { name: '[ post ]', exact: true }).click()
     await expect(status).toContainText(sponsored ? 'sign in your wallet' : 'confirm in your wallet')
+    const ring = () => status.evaluate(el => getComputedStyle(el, '::before').visibility)
+    await page.clock.runFor(299)
+    expect(await ring()).toBe('hidden')
+    await page.clock.runFor(1)
+    expect(await ring()).toBe('visible')
     await expect.soft(freePosting).toBeHidden()
     await steady()
     signed.resolve()

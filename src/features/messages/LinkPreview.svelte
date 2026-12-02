@@ -77,9 +77,7 @@
   .picture span { text-align: center; font-size: .7rem; }
   .picture a { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; }
   .picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  /* A loading image's spinner shares its cell, and appears only after a moment, so a quick or cached image never flashes it. */
-  .image-wait { grid-area: 1 / 1; animation: image-wait 0s .3s backwards; }
-  @keyframes image-wait { from { opacity: 0; } }
+  .image-wait { grid-area: 1 / 1; }
   /* While the image is hidden, its button moves up into the square as a dashed box, and pressing anywhere in it shows the image.
      Its dashes are dim, not the border colour, which nearly vanishes on the card's tint. */
   .reveal { grid-area: 1 / 1; place-self: stretch; padding: .3rem; border: 1px dashed var(--dim); border-radius: .3rem; }

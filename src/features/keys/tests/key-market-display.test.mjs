@@ -45,7 +45,7 @@ test('a remounted trade keeps its quote and progress visible without presenting 
     assert.match(html, /<input[^>]*id="trade-keys"[^>]*disabled/)
     assert.match(html, /<button[^>]*aria-label="one fewer key"[^>]*disabled/)
     assert.match(html, /<button[^>]*aria-label="one more key"[^>]*disabled/)
-    assert.match(html, /<p[^>]*transaction-status[^>]*working[^>]*role="status"[^>]*>transaction in progress/)
+    assert.match(html, /<p[^>]*transaction-status[^>]*role="status"[^>]*>transaction in progress/)
   }
 })
 

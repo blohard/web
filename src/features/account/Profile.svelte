@@ -155,9 +155,7 @@
 </script>
 
 {#snippet loadingKeys()}
-  {#if keysSpinner()}
-    <div class="keys-loading"><Loading label="loading account keys…" overlay /></div>
-  {/if}
+  <div class="keys-loading"><Loading label="loading account keys…" waited={keysSpinner} overlay /></div>
 {/snippet}
 
 <section class="profile">

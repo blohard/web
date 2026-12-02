@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   // Card controls and their transient status. Wallet writes and saved hashes
   // remain owned by the shared transaction modules.
   import type { Snippet } from 'svelte'
@@ -59,6 +60,7 @@
 
   let actionNote = $derived(actionProgress?.identity === identity && actionProgress.account === wallet.account ? actionProgress.text : null)
 
+  const actionSpinner = loadingDelay(() => actionNote ? identity : null)
   /** Quote this post. Without a wallet the page finishes it once one connects (features/publishing/quoting.ts). */
   async function quote() {
     const shown = { ...msg }
@@ -117,14 +119,14 @@
     {/if}
     {#if !router.embed}
       {#if mine && !ended}
-        <button class="danger small" disabled={changing} onclick={() => end('delete')} title={actionNote ?? 'delete this post'} aria-busy={!!actionNote} class:working={!!actionNote}><span class="spinner" aria-hidden="true"></span>delete</button>
+        <button class="danger small" disabled={changing} onclick={() => end('delete')} title={actionNote ?? 'delete this post'} aria-busy={!!actionNote} class:working={actionSpinner()}><span class="spinner" aria-hidden="true"></span>delete</button>
         <!-- A post's own reply rule is changed from its thread page, not from every stream it appears in. -->
         {#if !deleteOnly && focused && gate !== undefined}
           <PostReplyRule isReply={msg.parentId !== 0n} {chain} address={msg.author} {gate} postId={msg.id} disabled={wallet.busy || changing}
             onsave={(gate, onProgress) => savePostReplyGate(wallet, chain, msg, gate, onProgress)} />
         {/if}
       {:else if !deleteOnly && parentMine && !ended && removable}
-        <button class="danger small" disabled={changing} onclick={() => end('remove')} title={actionNote ?? 'remove this reply from under your post, permanently'} aria-busy={!!actionNote} class:working={!!actionNote}><span class="spinner" aria-hidden="true"></span>remove</button>
+        <button class="danger small" disabled={changing} onclick={() => end('remove')} title={actionNote ?? 'remove this reply from under your post, permanently'} aria-busy={!!actionNote} class:working={actionSpinner()}><span class="spinner" aria-hidden="true"></span>remove</button>
       {/if}
     {/if}
   {/if}

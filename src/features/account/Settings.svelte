@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import { keyControls } from '../keys/key-controls.svelte'
   import type { Address } from 'viem'
   import { keyDeployment } from '../keys/account-keys-config'
@@ -20,6 +21,7 @@
   let { chain, address, refreshRevision = 0, onselect }: { chain: ChainInfo; address: Address | null; refreshRevision?: number; onselect: (id: number) => void } = $props()
   let chains = $derived(host.status?.chains ?? [chain])
   const account = accountActivationView(() => ({ chain, address, refreshRevision }))
+  const actionSpinner = loadingDelay(() => account.busy && !!account.note ? true : null)
   let deployment = $derived(keyDeployment(chain))
   const keys = accountKeyStatus(() => ({ chain, address, reloadRevision: refreshRevision }))
   /** An account change this device sent whose receipt never came: the account's other changes wait for it. */
@@ -113,7 +115,7 @@
     {#if account.deactivated && !chain.blocking}<p class="small dim">this host has no blocklist gate configured for reactivation</p>{/if}
     <!-- The replies card carries the one error line while it is shown. -->
     {#if account.failed && account.deactivated}{@render readError()}{/if}
-    <p class="small operation-status transaction-status" class:working={account.busy && !!account.note} role="status" class:err={account.note && !account.note.ok}>{account.note?.text ?? ''}</p>
+    <p class="small operation-status transaction-status" class:working={actionSpinner()} role="status" class:err={account.note && !account.note.ok}>{account.note?.text ?? ''}</p>
     {#if host.status?.host_policy}
       <div class="bot-switch">
         <label><input type="checkbox" checked={pendingBot ?? declared} disabled={pendingBot !== null} onchange={(e) => setBot(e.currentTarget.checked)} /> this account is a bot</label>

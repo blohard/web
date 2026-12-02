@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import { transactionUrl } from '../../lib/chains'
   import type { ChainInfo } from '../../lib/types'
   import type { KeyPage } from './key-page.svelte'
@@ -7,9 +8,10 @@
   const transaction = $derived(pending ? transactionUrl(chain, pending) : null)
   const busy = $derived(page.tracking.busy)
   const activation = $derived(page.action === 'activation')
+  const actionSpinner = loadingDelay(() => busy ? true : null)
 </script>
 
-<p class="operation-status transaction-status" class:working={busy} role="status">{page.phase || (busy ? 'transaction in progress…' : '')}</p>
+<p class="operation-status transaction-status" class:working={actionSpinner()} role="status">{page.phase || (busy ? 'transaction in progress…' : '')}</p>
 {#if pending}
   {#if !page.tracking.saved}<p class="err">transaction tracking could not be saved. do not reload or close this tab until it confirms</p>{/if}
   <p class="small" class:mono-break={activation}>

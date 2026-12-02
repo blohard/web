@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import { RelayDeclined } from './relay'
 
   import { onDestroy, untrack } from 'svelte'
@@ -99,6 +100,7 @@
   let confirmed = $derived(operation?.done && outcome?.kind === 'ok')
   let dismissed = $state<typeof outcome>()
   let showOutcome = $derived(!!outcome && dismissed !== outcome)
+  const actionSpinner = loadingDelay(() => submitting && !confirmed && showOutcome ? true : null)
   $effect(() => {
     const current = outcome
     if (!current || !confirmed || feedStatus === 'updating') return
@@ -326,7 +328,7 @@
             onToggle={() => { payFor = payMyself ? null : payKey }} onRefresh={refreshSponsorship} />
         {/if}
       </div>
-      <div class="status transaction-status" class:working={submitting && !confirmed && showOutcome} role="status"
+      <div class="status transaction-status" class:working={actionSpinner()} role="status"
         class:err={showOutcome && !confirmed && outcome?.kind === 'err'} class:ok={showOutcome && (confirmed || outcome?.kind === 'ok')}>
         {#if showOutcome && outcome}
           {#if confirmed}

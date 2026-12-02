@@ -238,7 +238,7 @@
 {#if effective === 'keyring' && !wallet.account}
   <Empty>{wallet.restoring ? 'connecting to your wallet…' : 'connect your wallet to see your keyring.'}</Empty>
 {:else if effective === 'keyring' && heldAuthors === null}
-  <div class="keyring-start" aria-busy={!keyringError}>{#if !keyringError && keyringWait()}<Loading label="loading your keyring…" overlay />{/if}</div>
+  <div class="keyring-start" aria-busy={!keyringError}>{#if !keyringError}<Loading label="loading your keyring…" waited={keyringWait} overlay />{/if}</div>
 {:else if effective === 'following' && followed.length === 0}
   <Empty>posts from accounts you follow appear here. open a profile and choose follow.</Empty>
 {:else}
