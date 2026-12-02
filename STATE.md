@@ -312,7 +312,7 @@ branch lets it load independently while another list is waiting. The existing
 preview stays visible during the handoff. Back and tab returns restore their
 saved positions through the navigation helpers.
 
-Stream and notification indicators wait 300 ms across the page read and card
+Stream, thread, and notification indicators wait 300 ms across the page read and card
 preparation. The Home keyring also shares its delay with the preceding keyring
 read. A reply button can carry the indicator when it opens a branch. Paging
 keeps the button mounted while the request runs. Each press starts a fresh

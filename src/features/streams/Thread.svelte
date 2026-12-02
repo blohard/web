@@ -154,7 +154,8 @@
 </script>
 
 <div class="thread-view" bind:this={view} use:rememberPage={'data-thread-card'}>
-<Retained request={page} identity={`${chain.id}/${chain.contract}/${id}/${commit ?? ''}`} loading={`loading #${id}…`} onretry={() => localReloadRevision++}>
+<Retained request={page} identity={`${chain.id}/${chain.contract}/${id}/${commit ?? ''}`} onretry={() => localReloadRevision++}>
+  {#snippet loading()}<PostListRow pending />{/snippet}
   {#snippet children(t)}
   {@const ended = endingOf(gates.message(chain, id))}
   {@const count = t.replies.counts.get(id) ?? 0}
