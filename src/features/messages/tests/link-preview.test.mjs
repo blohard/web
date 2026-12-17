@@ -138,14 +138,13 @@ test('identical URLs share a read, browser cache lifetime is honored, and failur
   assert.equal(requests, 2, 'a temporary failure has a short in-memory cooldown')
 })
 
-test('pending and unavailable previews never render an empty embed', async t => {
+test('unavailable previews leave no empty embed', async t => {
   const savedFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = savedFetch })
   const selected = selectLink('posts and replies still go through board.post.')
   assert.equal(selected.url, 'https://board.post/', 'a valid suffix remains a link candidate')
   const props = { link: selected, post, author }
   const render = () => renderComponent('features/messages/LinkPreview.svelte', props)
-  assert.ok(!(await render()).includes('<aside'), 'no fallback card while waiting for metadata')
   for (const fetch of [
     async () => Response.json({ preview: null }),
     async () => new Response('preview unavailable', { status: 503 }),

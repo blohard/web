@@ -304,8 +304,10 @@ usual notice and lets the next ready rows appear.
 
 A row observes the reads its cards already make for the body, parent context,
 quote, reply verdict and automatically opened pictures. Pictures settle after
-decoding or failure. Folded posts need no body. Names and link thumbnails can
-arrive later. The reader's picture settings still apply.
+decoding or failure. Folded posts need no body. Names can arrive later.
+Link previews reserve the card's text and thumbnail space while metadata loads.
+An unavailable preview releases that space or yields to a post-link quote.
+The reader's picture settings still apply.
 
 Visible rows stay mounted during refresh and paging. Explicitly opening a reply
 branch lets it load independently while another list is waiting. The existing

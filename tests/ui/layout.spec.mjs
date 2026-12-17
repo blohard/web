@@ -216,6 +216,40 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     })
   }
 
+  for (const view of ['stream', 'thread']) test(`a late link preview keeps the ${view} still`, async ({ page, host }) => {
+    host.post(1, 'Next post in the stream')
+    host.post(2, 'Leaderboard\nhttps://example.org/pair')
+    host.post(3, 'A reply', { parent: 2, who: stranger })
+    await page.route('**/api/status', async route => {
+      const status = await (await host.answer(route.request())).json()
+      status.gateway.link_previews = true
+      await route.fulfill({ json: status })
+    })
+    const started = deferred(), release = deferred()
+    await page.route('**/api/link-preview?**', async route => {
+      started.resolve()
+      await release.promise
+      await route.fulfill({ json: { preview: {
+        title: 'A token pair', description: 'Token / WETH', image: 'https://images.example.org/banner.png',
+      } } })
+    })
+    await page.route('**/banner.png', route => route.fulfill({ status: 404 }))
+    try {
+      await page.goto(view === 'stream' ? '/' : '/p/84532/2')
+      await started.promise
+      const next = view === 'stream' ? 1 : 3
+      const post = card(page, 2)
+      await expect(post.getByText('Leaderboard')).toBeVisible()
+      await expect(card(page, next)).toBeVisible()
+      const finish = await watchLayout(page, [2, next])
+      await frames(page)
+      release.resolve()
+      await expect(post.locator('.link-preview')).toContainText('A token pair')
+      await expect(post.locator('.thumbnail')).toContainText('image unavailable')
+      expectStable(await finish(), [2, next])
+    } finally { release.resolve() }
+  })
+
   test('a quoted post finishes loading before Home reveals the posts below it', async ({ page, host }) => {
     const original = host.post(1, 'Quoted body', { who: stranger })
     host.post(2, 'The next post in the stream')

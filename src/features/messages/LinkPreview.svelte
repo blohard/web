@@ -25,17 +25,19 @@
   })
 </script>
 
-{#if value}
-  <aside class="link-preview" aria-label="link preview">
+<!-- The domain is already known. Reserve the same text lines and thumbnail
+     while the host looks up the link, without holding up the post list. -->
+{#if value || metadata.pending}
+  <aside class="link-preview" aria-label="link preview" aria-busy={!value}>
     <a class="text" href={url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
       <!-- The arrow marks a card that leads off this site; a string keeps its space, which Svelte trims from text. -->
       <span class="domain small">{domain}{#if !link.localPath}<span aria-hidden="true">{' ↗'}</span>{/if}</span>
-      <span class="title">{value.title || domain}</span>
-      <span class="description small dim">{value.description || 'open link'}</span>
+      <span class="title">{value ? value.title || domain : ''}</span>
+      <span class="description small dim">{value ? value.description || 'open link' : ''}</span>
     </a>
     <div class="thumbnail">
       <div class="picture">
-        {#if value.image && open}
+        {#if value?.image && open}
           {#if failedImage}
             <span class="small dim">image unavailable</span>
           {:else}
@@ -47,7 +49,7 @@
           {/if}
         {/if}
       </div>
-      {#if value.image}
+      {#if value?.image}
         <!-- One button both shows and hides, so focus stays on it: while the image is hidden it fills the square. -->
         <button class="small" class:reveal={!open} class:media-dismiss={open} aria-label={open ? 'hide image' : 'show image'} type="button" onclick={() => { chosen = !open; if (chosen) failedImage = false }}>{open ? 'hide' : 'show image'}</button>
       {/if}

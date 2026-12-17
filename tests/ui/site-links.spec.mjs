@@ -131,8 +131,10 @@ for (const outcome of ['card', 'no metadata', 'failure']) test(`a post-link quot
   await page.goto('/')
   await started.promise
   const post = card(page, 2)
-  try { await expect(post.locator('.quote')).toHaveCount(0) }
-  finally { release.resolve() }
+  try {
+    await expect(post.locator('.link-preview[aria-busy="true"]')).toContainText('example.org')
+    await expect(post.locator('.quote')).toHaveCount(0)
+  } finally { release.resolve() }
   if (outcome === 'card') {
     await expect(post.locator('.link-preview')).toContainText('External context')
     await expect(post.locator('.quote')).toHaveCount(0)
