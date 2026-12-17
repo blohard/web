@@ -537,6 +537,8 @@ test.describe('isolation matrix', () => {
     await openBranch(page, 2, '1 reply')
     await expect(card(page, 100)).toBeVisible()
     await permalink(page)
+    // Wait for the inherited branch before adding a reply to the fixture.
+    await expect(card(page, 100)).toBeVisible()
     if (mutation === 'page') { await showMore(page); await expect(card(page, 31)).toBeVisible() }
     if (mutation === 'hide nested') { await hideReplies(page, 2); await expect(card(page, 100)).toHaveCount(0) }
     if (mutation === 'refresh') await refreshHere(page, host, 150)

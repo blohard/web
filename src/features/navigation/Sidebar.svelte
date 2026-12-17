@@ -66,18 +66,18 @@
   <div id="side-menu" class="side-menu" class:open>
   <nav class="side">
     <a href={href.home()} onclick={home} class:active={kind === 'home'}>home</a>
-    {#if wallet.account}
-      <a onclick={navigate} href={href.notifications()} class:active={kind === 'notifications'}>notifications{#if dot}<span class="dot" aria-hidden="true"></span><span class="visually-hidden">{' new'}</span>{/if}</a>
-      <a onclick={navigate} href={selected ? href.user(selected.id, wallet.account) : '#/'} class:active={onOwnProfile}>profile</a>
-    {/if}
     <a onclick={navigate} href={href.following()} class:active={kind === 'following'}>following{#if follows.addresses.length}<span class="dim">{' · '}{follows.addresses.length}</span>{/if}</a>
-    {#if selected && wallet.account && keyControls.available(selected, wallet.account)}
-      <a onclick={navigate} href={href.keyring(selected.id, wallet.account)} class:active={onOwnKeyring}>keyring</a>
-    {/if}
     {#if selected}
       <a onclick={navigate} href={href.settings(selected.id)} class:active={kind === 'settings'}>settings</a>
     {/if}
     <a onclick={navigate} href={href.about()} class:active={kind === 'about'}>about</a>
+    {#if wallet.account}
+      <a onclick={navigate} href={href.notifications()} class:active={kind === 'notifications'}>notifications{#if dot}<span class="dot" aria-hidden="true"></span><span class="visually-hidden">{' new'}</span>{/if}</a>
+      <a onclick={navigate} href={selected ? href.user(selected.id, wallet.account) : '#/'} class:active={onOwnProfile}>profile</a>
+    {/if}
+    {#if selected && wallet.account && keyControls.available(selected, wallet.account)}
+      <a onclick={navigate} href={href.keyring(selected.id, wallet.account)} class:active={onOwnKeyring}>keyring</a>
+    {/if}
   </nav>
 
   {#if wallet.account}

@@ -181,7 +181,7 @@
   .candidates { list-style: none; padding: 0; }
   .candidates li { margin: 0.6rem 0; }
   .words { margin: 0.3rem 0; padding: 0.4rem 0.6rem; border-left: 2px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
-  .picture { display: block; max-width: 12rem; max-height: 12rem; margin: 0.3rem 0; border: 1px solid var(--border); }
+  .picture { display: block; width: min(100%, 12rem); aspect-ratio: 1; object-fit: contain; margin: 0.3rem 0; border: 1px solid var(--border); }
   code { word-break: break-all; }
   .taken { padding: 0.4rem 1rem; }
 </style>

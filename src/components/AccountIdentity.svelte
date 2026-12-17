@@ -21,8 +21,8 @@
 </script>
 
 <Avatar {address} size={56} />
-<div class="grow">
-  <div class="name">
+<div class="grow identity">
+  <div class="name identity-title">
     <Name {address} /><BotMark {address} />
     {#if entry?.source}
       <span class="dim small">
@@ -32,10 +32,19 @@
         {:else}{entry.source === 'ens' ? 'ENS' : 'Basenames'}{/if}
       </span>
     {/if}
-    {@render children?.()}
   </div>
+  {#if children}<div class="identity-details">{@render children()}</div>{/if}
   <div class="small dim mono-break">
     {address}
     <button class="small" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
   </div>
 </div>
+
+<style>
+  .identity { min-width: 0; }
+  .identity-title, .identity-details { display: flex; align-items: center; gap: .4em; white-space: nowrap; }
+  .identity-title :global(.name) { overflow: hidden; text-overflow: ellipsis; }
+  /* Labels can arrive independently from the name and the account check. */
+  .identity-details { min-height: 1lh; overflow-x: auto; }
+  .identity-details > :global(*) { flex-shrink: 0; }
+</style>

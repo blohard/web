@@ -29,6 +29,7 @@ a.context .line { color: var(--dim); }
 /* End the connector beside the label's first line, rather than pointing above it. */
 .conversation-context::before { content: ''; position: absolute; left: calc(1rem + 19px); top: calc(.4rem + .5lh - 1px); bottom: 0;
   width: calc(21px + .75rem - .5em); border-left: 2px dashed var(--dim); border-top: 2px dashed var(--dim); }
+.conversation-context .name { display: inline-block; max-width: max(8ch, 100% - 23ch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .conversation-context:hover { text-decoration: none; }
 .conversation-context:hover::before { border-color: var(--accent); }
 

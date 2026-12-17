@@ -160,7 +160,11 @@
 
 <section class="profile">
   <AccountIdentity {address}>
-    <AccountKeyBadge {chain} {address} active={keys.active} />
+    {#if mine && keys.state === 'inactive'}
+      <a class="activate-keys small" href={href.keys(chain.id)}>[ activate keys ]</a>
+    {:else if keys.active}
+      <AccountKeyBadge {chain} {address} active />
+    {/if}
     {#if holdsMyKey}<span class="badge" title="holds at least one of your account keys on this chain">holds your key</span>{/if}
     {#if chain.curated && host.curated(address)}<span class="badge" title="selected by this host">✓ curated</span>{/if}
     {#if mine}
@@ -199,9 +203,6 @@
 {/if}
 {#if keys.state === 'failed'}
   <p class="small err">could not check account keys. <button onclick={keys.retry}>try again</button></p>
-{/if}
-{#if mine && keys.state === 'inactive'}
-  <a class="activate-keys" href={href.keys(chain.id)}>[ activate keys ]</a>
 {/if}
 {#if blockReadFailed}
   <p class="small err">could not read your block list from the chain. <button onclick={() => blockRetry++}>try again</button></p>
@@ -259,8 +260,7 @@
   .keys-loading { position: absolute; top: 2rem; left: 0; width: 100%; }
   .host-blocked { text-align: center; }
   .activate-keys {
-    display: flex; align-items: center; justify-content: center; min-height: 48px;
-    margin: 0 0 1rem; padding: .7rem 1rem; border: 1px solid #95620b; border-radius: 3px;
+    padding: 0 .35rem; border: 1px solid #95620b; border-radius: 3px;
     background: #f5bf35; color: #302000; font-weight: 600; text-decoration: none;
   }
   .activate-keys:hover { background: #ffd360; }

@@ -14,18 +14,18 @@
   const quoted = $derived(previewPost(segments))
 </script>
 
-{#snippet fallback()}
+{#snippet fallback(compact: boolean)}
   {#if quoted}
     {#key `${quoted.chainId}/${quoted.id}/${quoted.commit ?? ''}`}
-      <QuoteCard {...quoted} here={chain} {reloadKey} {preview} />
+      <QuoteCard {...quoted} here={chain} {reloadKey} {preview} {compact} />
     {/key}
   {/if}
 {/snippet}
 
 {#if link}
   {#key link.url}
-    <LinkPreview {link} post={id === undefined ? undefined : { chain: chain.id, id }} {author} {fallback} />
+    <LinkPreview {link} post={id === undefined ? undefined : { chain: chain.id, id }} {author} fallback={quoted ? fallback : undefined} />
   {/key}
 {:else}
-  {@render fallback()}
+  {@render fallback(false)}
 {/if}

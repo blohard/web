@@ -6,6 +6,7 @@
   let hidden = $state(false)
   let opened = $state(false)
   let failed = $state(false)
+  let loaded = $state(false)
 
   function picture(node: HTMLImageElement) {
     if (!decoded.ok || !isInlineImage(decoded.envelope.mediaType)) return
@@ -23,7 +24,7 @@
     </div>
     <div class="rec-image-stage" {hidden}>
       {#if failed}<span class="dim">this picture could not be decoded</span>
-      {:else}<img alt={label} {@attach picture} onerror={() => { failed = true }} />{/if}
+      {:else}<img alt={label} data-draft-loading={!loaded || undefined} {@attach picture} onload={() => { loaded = true }} onerror={() => { failed = true }} />{/if}
     </div>
   </div>
 {:else}

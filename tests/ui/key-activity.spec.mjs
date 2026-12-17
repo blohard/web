@@ -52,6 +52,28 @@ test('a purchase keeps its avatar space while the buyer picture loads', async ({
   expect(before).toMatchObject({ width: 32, height: 32 })
 })
 
+test('a purchase keeps its height when long names arrive on a phone', async ({ page, host }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  host.post(1, 'Below the purchase')
+  await configure(page, host, () => ({ items: [purchase(30)], next: null }))
+  const release = deferred()
+  const name = 'a-long-account-name.base.eth'
+  await page.route('**/api/names/*', async route => {
+    await release.promise
+    await route.fulfill({ json: { name, source: 'basenames', avatar: null } })
+  })
+  try {
+    await page.goto('/')
+    const row = activity(page), post = card(page, 1)
+    await expect(row).toBeVisible()
+    await expect(post).toBeVisible()
+    const before = await post.boundingBox()
+    release.resolve()
+    await expect(row.locator('.name')).toHaveText([name, name])
+    expect((await post.boundingBox()).y).toBeCloseTo(before.y, 0)
+  } finally { release.resolve() }
+})
+
 test('Everyone interleaves purchases and transfers; whole cards open the key owner; other streams stay posts only', async ({ page, host }) => {
   host.policy([author])
   host.post(20, 'ordinary post')

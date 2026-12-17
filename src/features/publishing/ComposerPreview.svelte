@@ -57,6 +57,10 @@
 
 <style>
   dialog { width: min(64ch, calc(100% - 2rem)); max-width: none; max-height: calc(100dvh - 2rem); margin: auto; padding: 0; color: var(--fg); background: var(--bg); border: 1px solid var(--border); box-shadow: 0 1rem 4rem #0006; overflow: auto; overscroll-behavior: contain; }
+  /* An attachment can take several frames to decode. Keep the close button
+     anchored and reveal the local pictures together at their natural sizes. */
+  dialog:has(:global(.rec-image-box)) { margin-block: 1rem auto; }
+  .preview-post:has(:global([data-draft-loading])) { visibility: hidden; }
   dialog::backdrop { background: #0009; }
   header { display: flex; align-items: center; justify-content: space-between; padding: .3rem 1rem; border-bottom: 1px dashed var(--border); position: sticky; top: 0; background: var(--bg); z-index: 1; }
   .close { min-width: 44px; min-height: 44px; font-size: 1.5rem; padding: 0; }

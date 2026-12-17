@@ -51,6 +51,8 @@ export class Wallet {
   }
   /** Layout hint only. No account is restored until the wallet answers. */
   restoring = $state(false)
+  /** A provider present at startup may already have permission even without a saved hint. */
+  checkingAccount = $state(false)
   chainId = $state<number | null>(null)
   /** True while a wallet prompt (connect, switch, add chain) is outstanding. */
   busy = $state(false)
@@ -127,7 +129,8 @@ export class Wallet {
       // A missing remembered wallet must not silently become a different wallet.
       this.restoring = !this.disconnected && readJSON<unknown>(CONNECTED_KEY, false) === true
     } else if (provider) {
-      this.adopt(provider)
+      this.checkingAccount = !this.disconnected
+      void this.adopt(provider).finally(() => { this.checkingAccount = false })
     } else if (typeof window !== 'undefined') {
       void this.awaitLateProvider(lateProviderMs)
     }

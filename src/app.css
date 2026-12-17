@@ -154,7 +154,7 @@ aside.right {
 .wallet-faucet { text-align: right; margin: 0.2rem 0 0; max-width: 14rem; }
 
 main.column {
-  width: 100%; max-width: 76ch; min-height: 100vh; padding-bottom: 4rem;
+  width: 100%; min-width: 0; max-width: 76ch; min-height: 100vh; padding-bottom: 4rem;
   border-left: 1px dashed var(--border); border-right: 1px dashed var(--border);
 }
 main.column > p, .thread-view > p { padding: 0 1rem; }
@@ -195,6 +195,8 @@ aside.side .menu-toggle, .side-menu .menu-disconnect { display: none; }
     align-items: center; gap: 0.75rem 1rem; padding: 0.6rem 1rem; border-bottom: 1px dashed var(--border);
   }
   aside.right {
+    /* A wrapped connect button and a single account line share the same bar. */
+    min-height: calc(44px + 1.2rem + 1px);
     order: 1; min-width: 0; position: static; height: auto; width: auto;
     padding: 0.6rem 1rem; border-bottom: 1px dashed var(--border); justify-content: center;
   }
@@ -225,8 +227,8 @@ aside.side .menu-toggle, .side-menu .menu-disconnect { display: none; }
 .message-text > .quote:first-child { margin-top: 0.15rem; }
 .message-text > .quote:last-child { margin-bottom: 0.15rem; }
 .quote.link { cursor: pointer; }
-.quote .qhead { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.quote .qhead .author { color: var(--fg); font-weight: 600; }
+.quote .qhead { display: flex; align-items: center; gap: 0.4rem; }
+.quote .qhead .author { color: var(--fg); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .quote .qhead .author:hover { text-decoration: none; color: var(--accent); }
 .quote .qbody { margin-top: 0.3rem; }
 
@@ -268,13 +270,16 @@ nav.page-tabs > :focus-visible { outline: 2px solid var(--accent); outline-offse
 .key-tabs > :disabled:not(.active) { color: var(--dim); }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; padding: 2.5rem 1rem; text-align: center; }
-.empty img { width: 160px; border-radius: 3px; filter: saturate(0.85); opacity: 0.9; }
+.empty img { width: 160px; height: auto; border-radius: 3px; filter: saturate(0.85); opacity: 0.9; }
 .empty p { margin: 0; }
 .notice { border: 1px dashed var(--border); padding: 0.6rem 0.75rem; margin: 0.75rem 1rem; }
 .notice.err { border-color: var(--danger); }
 section.profile { display: flex; gap: 1rem; align-items: center; padding: 1rem; border-bottom: 1px dashed var(--border); }
 .actions-col { display: flex; flex-direction: column; align-items: flex-end; gap: 0.2rem; }
 .person-row { padding: 0.6rem 1rem; border-top: 1px dashed var(--border); align-items: center; }
+.person-row .grow { display: flex; align-items: baseline; gap: .6ch; min-width: 0; }
+.person-row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person-row .small { white-space: nowrap; }
 
 /* Avatars: the identicon fallback, and a fetched picture in the same frame. */
 .avatar { flex-shrink: 0; }
@@ -290,7 +295,9 @@ article.msg { animation: post-arrive 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { article.msg { animation: none; } }
 article.msg.link { cursor: pointer; }
 article.msg.link:hover, article.msg.link:focus-visible { background: var(--tint); outline: none; }
-article.msg .meta { display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.93em; }
+/* Keep the number and time on the same line when an address resolves. */
+article.msg .meta { display: flex; gap: 0.4rem; font-size: 0.93em; }
+article.msg .meta, .quote .qhead { white-space: nowrap; }
 article.msg .meta a.author { color: var(--fg); font-weight: 600; }
 article.msg .body { margin: 0.25rem 0 0.3rem; overflow-wrap: anywhere; }
 article.msg .body > :first-child { margin-top: 0; }
@@ -299,7 +306,7 @@ article.msg .placeholder { color: var(--dim); font-style: italic; }
 /* The thread's focus and the latest submission stand out without changing card geometry. */
 article.msg.focus, article.msg.selected { background: var(--tint); }
 /* On a tinted post, embedded cards take the page colour so they still stand out. */
-article.msg:is(.focus, .selected, .link:hover, .link:focus-visible) :is(.link-preview, .quote) { background: var(--bg); }
+article.msg:is(.focus, .selected, .link:hover, .link:focus-visible) :is(.preview-frame, .quote) { background: var(--bg); }
 article.msg .time-full { color: var(--dim); font-size: 0.86em; margin: 0.5rem 0 0.2rem; }
 article.msg .actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline; font-size: 0.86em; margin-top: 0.25rem; }
 article.msg .actions a.act { color: var(--dim); }
@@ -433,7 +440,7 @@ button > .spinner { position: absolute; left: 0; top: 50%; margin: -.4em 0 0; }
 :is(.rec-image-box:has(.rec-image-stage:not([hidden]) > img) .rec-image-bar button, button.media-dismiss)::after { content: none; }
 @media (hover: hover) and (pointer: fine) {
   .rec-image-box:not(:hover):not(:has(:focus-visible)) .rec-image-bar button,
-  .link-preview:not(:hover):not(:has(:focus-visible)) button.media-dismiss { opacity: 0; }
+  .preview-frame:not(:hover):not(:has(:focus-visible)) button.media-dismiss { opacity: 0; }
   /* Closed pictures must always advertise their reveal control. */
   .rec-image-box:not(:has(.rec-image-stage:not([hidden]) > img)) .rec-image-bar button { opacity: 1; }
 }

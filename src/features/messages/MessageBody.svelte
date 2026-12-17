@@ -6,6 +6,7 @@
   import { notice, type Body } from '../../lib/body'
   import { host } from '../../lib/host.svelte'
   import { messageText, type TextSegment } from './message-text'
+  import { shortAddress } from '../../lib/format'
   import { names } from '../../lib/names.svelte'
   import { href, router } from '../navigation/router.svelte'
   import { hydrateRecords } from './record-images'
@@ -72,7 +73,11 @@
         <span class="run" class:bold={seg.style === 'bold' || seg.style === 'bold-italic'} class:italic={seg.style === 'italic' || seg.style === 'bold-italic'}>
           {#if seg.kind === 'text'}{seg.text}
           {:else if seg.kind === 'link'}<a href={seg.href} target="_blank" rel="noopener noreferrer">{seg.text}</a>
-          {:else if seg.kind === 'mention'}<a class="mention" href={href.user(chainId, seg.address)} target={router.embed ? '_blank' : undefined} rel={router.embed ? 'noopener noreferrer' : undefined}>@{names.display(seg.address)}</a>
+          {:else if seg.kind === 'mention'}
+            {@const cold = untrack(() => !names.known(seg.address))}
+            {@const name = names.lookup(seg.address)?.name}
+            <a class="mention" class:cold href={href.user(chainId, seg.address)} title={cold && name ? '@' + name + ' · ' + seg.address : undefined}
+              target={router.embed ? '_blank' : undefined} rel={router.embed ? 'noopener noreferrer' : undefined}>@{name ?? shortAddress(seg.address)}</a>
           {:else if seg.kind === 'post'}<a class="post-link" href={href.thread(seg.chainId, seg.id, seg.commit)} target={router.embed ? '_blank' : undefined} rel={router.embed ? 'noopener noreferrer' : undefined}>#{seg.id}</a>{/if}
         </span>
       {/if}
@@ -100,6 +105,8 @@
 <style>
   .message-text { overflow-wrap: anywhere; }
   .run { white-space: pre-wrap; }
+  /* A name that arrives mid-sentence gets the width of @ and the short address. */
+  .mention.cold { display: inline-block; vertical-align: bottom; max-width: 12ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bold { font-weight: bold; }
   .italic { font-style: italic; }
 </style>

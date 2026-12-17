@@ -6,6 +6,6 @@
 </script>
 
 <div class="empty">
-  <img src={whale} alt="" width="160" />
+  <img src={whale} alt="" width="640" height="349" />
   <p class="dim">{@render children()}</p>
 </div>

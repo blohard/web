@@ -35,6 +35,17 @@
 
   let { chain, refreshRevision = 0, onstream = () => {} }: { chain: ChainInfo; refreshRevision?: number; onstream?: (selected: (() => Tab) | null) => void } = $props()
 
+  // Read the feed in parallel with the startup account check. If the wallet
+  // takes longer than the loading delay, reveal the feed with composer space
+  // and keep that space even if the wallet turns out to be locked.
+  const checking = $derived(!wallet.account && (wallet.restoring || wallet.checkingAccount))
+  const slow = loadingDelay(() => checking ? true : null)
+  let reserved = $state(false)
+  $effect(() => {
+    if (wallet.account) reserved = false
+    else if (slow()) reserved = true
+  })
+
   let actionReloadRevision = $state(0)
   let keyActivityChanged = $state(false)
   let feedStatus = $state<'updating' | 'failed' | null>(null)
@@ -193,15 +204,6 @@
   <button class:active={effective === 'following'} onclick={() => pick('following')}>
     following
   </button>
-  {#if keyringRelevant || effective === 'keyring'}
-    <span class="tab-group">
-      <button class:active={effective === 'keyring'} onclick={() => pick('keyring')}>keyring</button>
-      {#if effective === 'keyring' && wallet.account}
-        <span class="dim" aria-hidden="true">·</span>
-        <a class="tab-action" aria-label="manage your keyring" href={keyringView === 'holders' ? href.keyHolders(chain.id, wallet.account) : href.keyring(chain.id, wallet.account)}>manage ↗</a>
-      {/if}
-    </span>
-  {/if}
   {#if chain.curated}
     <span class="tab-group">
       <button class:active={effective === 'curated'} onclick={() => pick('curated')}>curated</button>
@@ -212,20 +214,34 @@
     </span>
   {/if}
   <button class:active={effective === 'everyone'} onclick={() => pick('everyone')}>everyone</button>
+  <!-- A late membership answer must not move the other tabs. -->
+  {#if keyringRelevant || effective === 'keyring'}
+    <span class="tab-group">
+      <button class:active={effective === 'keyring'} onclick={() => pick('keyring')}>keyring</button>
+      {#if effective === 'keyring' && wallet.account}
+        <span class="dim" aria-hidden="true">·</span>
+        <a class="tab-action" aria-label="manage your keyring" href={keyringView === 'holders' ? href.keyHolders(chain.id, wallet.account) : href.keyring(chain.id, wallet.account)}>manage ↗</a>
+      {/if}
+    </span>
+  {/if}
 </nav>
 
 <PendingUploads {chain} {reloadRevision} onchanged={() => actionReloadRevision++} />
-{#if wallet.account || wallet.restoring}
-  <div class="home-composer">
-  {#if wallet.account}
-  <Composer {chain} {focusRequest} owner={draft} {feedStatus} onposted={posted} />
-  {:else}
-    <p class="dim small restoring-wallet" role="status">connecting to your wallet…</p>
-  {/if}
+{#if wallet.account || checking || reserved}
+  <div class="home-composer" class:waiting={checking && !reserved}>
+    {#if wallet.account}
+      <Composer {chain} {focusRequest} owner={draft} {feedStatus} onposted={posted} />
+    {:else if checking}
+      <p class="dim small restoring-wallet" role="status">connecting to your wallet…</p>
+    {:else}
+      <ConnectPrompt {chain} toDo="to post" {focusRequest} />
+    {/if}
   </div>
 {:else}
   <ConnectPrompt {chain} toDo="to post" {focusRequest} />
 {/if}
+
+<div class:waiting={checking && !reserved} inert={checking && !reserved}>
 
 {#if effective === 'keyring'}
   <nav class="key-tabs keyring-tabs" data-tab-row aria-label="keyring views">
@@ -248,15 +264,23 @@
   {/key}
 {/if}
 
+</div>
+
 <style>
-  .home-composer { min-height: 10rem; border-bottom: 1px dashed var(--border); }
+  .waiting { visibility: hidden; }
+  .home-composer { min-height: 11rem; border-bottom: 1px dashed var(--border); }
   .home-composer :global(.composer) { border-bottom: 0; }
-  .restoring-wallet { margin: 0; padding: .8rem 1rem; }
-  @media (max-width: 600px) { .home-composer { min-height: 11rem; } }
+  .home-composer:has(.restoring-wallet, :global(.connect-prompt)) { display: grid; place-items: center; }
+  @media (max-width: 600px) { .home-composer { min-height: 11.75rem; } }
   .keyring-note { padding: 0 1rem; }
   /* One line at any width: a narrow column scrolls the tabs sideways instead of wrapping them. */
   nav.tabs { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
   nav.tabs::-webkit-scrollbar { display: none; }
+  @media (max-width: 480px) {
+    nav.tabs { gap: .45rem; padding-inline: .6rem; }
+    /* Tighten the spaces inside the brackets to fit all four labels. */
+    nav.tabs button { padding-inline: 0; word-spacing: -.4em; }
+  }
   nav.tabs button { flex-shrink: 0; white-space: nowrap; }
   .tab-group { display: inline-flex; align-items: baseline; gap: .35rem; flex-shrink: 0; white-space: nowrap; }
   .tab-action { font-size: .86em; }

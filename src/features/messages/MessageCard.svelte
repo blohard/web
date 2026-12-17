@@ -284,5 +284,6 @@
 {#if after}{@render after(showsContent)}{/if}
 
 <style>
-  .author-with-key { display: inline-flex; align-items: center; gap: 0.15rem; max-width: 100%; }
+  .author-with-key { display: inline-flex; align-items: center; gap: 0.15rem; min-width: 0; }
+  .author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

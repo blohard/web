@@ -27,7 +27,7 @@
   import Retained from '../../shared/Retained.svelte'
 
   /** `here` is the chain of the post doing the quoting; a quote from elsewhere says so. */
-  let { chainId, id, commit, here, reloadKey, preview = false }: { chainId: number; id: bigint; commit?: Hex; here: ChainInfo; reloadKey?: unknown; preview?: boolean } = $props()
+  let { chainId, id, commit, here, reloadKey, preview = false, compact = false }: { chainId: number; id: bigint; commit?: Hex; here: ChainInfo; reloadKey?: unknown; preview?: boolean; compact?: boolean } = $props()
 
   let chain = $derived(host.chain(chainId) ?? null)
   let thread = $derived(href.thread(chainId, id, commit))
@@ -97,7 +97,7 @@
         </div>
         <div class="qbody">
           {#if q.body}
-            <BodyPreview href={thread} lines={7} expandable={preview}>
+            <BodyPreview href={thread} lines={compact ? 2 : 7} expandable={preview}>
               <MessageBody body={q.body} chainId={chain.id} {id} author={q.author} />
             </BodyPreview>
           {/if}

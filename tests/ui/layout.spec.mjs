@@ -1,14 +1,16 @@
 import { test, expect, author, stranger, card, deferred } from './host.mjs'
 import { frames, watchLayout, expectStable } from './layout-watch.mjs'
 
-async function signIn(page) {
-  await page.addInitScript(who => {
+async function wallet(page, { delayed = false, connected = true } = {}) {
+  await page.addInitScript(({ accounts, delayed }) => {
+    const ready = delayed ? new Promise(resolve => { window.finishAccounts = () => resolve(accounts) }) : accounts
     window.ethereum = { on() {}, removeListener() {}, async request({ method }) {
-      if (method === 'eth_accounts') return [who]
+      if (method === 'eth_accounts') return ready
       if (method === 'eth_chainId') return '0x14a34'
+      if (method === 'eth_blockNumber') return '0x100'
       throw Object.assign(new Error(`unsupported wallet method ${method}`), { code: 4200 })
     } }
-  }, author)
+  }, { accounts: connected ? [author] : [], delayed })
 }
 
 for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
@@ -82,7 +84,7 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     const url = `https://basescan.org/tx/0x${'a'.repeat(64)}`
     host.post(1, `Another token burn: ${url}`)
     host.post(2, 'The receipt is the whole point.', { who: stranger, parent: 1 })
-    await signIn(page)
+    await wallet(page)
     await page.goto('/#/notifications')
     const context = card(page, 2).locator('a.context')
     await expect(context).toContainText(url)
@@ -182,7 +184,7 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
       for (const id of ids) {
         posts.set(id, host.post(id, `Reply ${id}`, { who: profile ? author : stranger, parent: profile ? id - 8 : 1 }))
       }
-      if (view === 'notifications') await signIn(page)
+      if (view === 'notifications') await wallet(page)
       const path = profile ? `/u/84532/${author}/replies` : view === 'notifications' ? '/#/notifications'
         : view === 'thread' ? '/p/84532/1' : '/embed.html?chain=84532&post=1'
       const [first, slow, later, last] = order
@@ -216,38 +218,101 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     })
   }
 
-  for (const view of ['stream', 'thread']) test(`a late link preview keeps the ${view} still`, async ({ page, host }) => {
-    host.post(1, 'Next post in the stream')
-    host.post(2, 'Leaderboard\nhttps://example.org/pair')
-    host.post(3, 'A reply', { parent: 2, who: stranger })
-    await page.route('**/api/status', async route => {
-      const status = await (await host.answer(route.request())).json()
-      status.gateway.link_previews = true
-      await route.fulfill({ json: status })
+  for (const view of ['stream', 'thread']) for (const outcome of ['preview', 'missing preview', 'fallback quote']) {
+    test(`a late ${outcome} keeps the ${view} still`, async ({ page, host }) => {
+      host.post(1, 'Next post in the stream')
+      const fallback = outcome === 'fallback quote' ? ' https://blohard.social/p/84532/1' : ''
+      host.post(2, 'Leaderboard\nhttps://example.org/pair' + fallback)
+      host.post(3, 'A reply', { parent: 2, who: stranger })
+      await page.route('**/api/status', async route => {
+        const status = await (await host.answer(route.request())).json()
+        status.gateway.link_previews = true
+        await route.fulfill({ json: status })
+      })
+      const started = deferred(), release = deferred()
+      await page.route('**/api/link-preview?**', async route => {
+        started.resolve()
+        await release.promise
+        await route.fulfill({ json: { preview: outcome === 'preview' ? {
+          title: 'A token pair', description: 'Token / WETH', image: 'https://images.example.org/banner.png',
+        } : null } })
+      })
+      await page.route('**/banner.png', route => route.fulfill({ status: 404 }))
+      try {
+        await page.goto(view === 'stream' ? '/' : '/p/84532/2')
+        await started.promise
+        const next = view === 'stream' ? 1 : 3
+        const post = card(page, 2)
+        await expect(post.locator('.link-preview[aria-busy=true]')).toBeVisible()
+        await expect(card(page, next)).toBeVisible()
+        const finish = await watchLayout(page, [2, next])
+        await frames(page)
+        release.resolve()
+        if (outcome === 'preview') {
+          await expect(post.locator('.link-preview')).toContainText('A token pair')
+          await expect(post.locator('.thumbnail')).toContainText('image unavailable')
+        } else if (fallback) {
+          await expect(post.locator('.quote')).toContainText('Next post in the stream')
+        } else {
+          const link = post.getByRole('link', { name: /open link/ })
+          await expect(link).toBeVisible()
+          await expect(link).toHaveAttribute('href', 'https://example.org/pair')
+        }
+        expectStable(await finish(), [2, next])
+      } finally { release.resolve() }
     })
-    const started = deferred(), release = deferred()
-    await page.route('**/api/link-preview?**', async route => {
-      started.resolve()
+  }
+
+  test('a late author and mention keep the posts below them in place', async ({ page, host }) => {
+    host.post(1, 'Next post')
+    host.post(2, 'A word here to account://' + stranger + ' and you')
+    const release = deferred()
+    const name = 'a-long-account-name.base.eth'
+    await page.route('**/api/names/*', async route => {
       await release.promise
-      await route.fulfill({ json: { preview: {
-        title: 'A token pair', description: 'Token / WETH', image: 'https://images.example.org/banner.png',
-      } } })
+      await route.fulfill({ json: { name, source: 'basenames', avatar: null } })
     })
-    await page.route('**/banner.png', route => route.fulfill({ status: 404 }))
     try {
-      await page.goto(view === 'stream' ? '/' : '/p/84532/2')
-      await started.promise
-      const next = view === 'stream' ? 1 : 3
-      const post = card(page, 2)
-      await expect(post.getByText('Leaderboard')).toBeVisible()
-      await expect(card(page, next)).toBeVisible()
-      const finish = await watchLayout(page, [2, next])
-      await frames(page)
+      await page.goto('/')
+      await expect(card(page, 1)).toBeVisible()
+      const finish = await watchLayout(page, [2, 1])
       release.resolve()
-      await expect(post.locator('.link-preview')).toContainText('A token pair')
-      await expect(post.locator('.thumbnail')).toContainText('image unavailable')
-      expectStable(await finish(), [2, next])
+      await expect(card(page, 2).locator('.meta .name')).toHaveText(name)
+      await expect(card(page, 2).locator('.mention')).toHaveText('@' + name)
+      expectStable(await finish(), [2, 1])
     } finally { release.resolve() }
+  })
+
+  test('the empty stream reserves the illustration before it loads', async ({ page, host }) => {
+    const release = deferred()
+    await page.route(/\/assets\/whale(?:-[\w-]+)?\.jpg$/, async route => {
+      await release.promise
+      await route.continue()
+    })
+    try {
+      await page.goto('/', { waitUntil: 'domcontentloaded' })
+      const caption = page.locator('.empty p'), picture = page.locator('.empty img')
+      await expect(caption).toBeVisible()
+      expect(await picture.evaluate(img => img.complete)).toBe(false)
+      const before = await caption.boundingBox()
+      release.resolve()
+      await picture.evaluate(img => img.decode())
+      expect((await caption.boundingBox()).y).toBeCloseTo(before.y, 0)
+    } finally { release.resolve() }
+  })
+
+  for (const connected of [true, false]) test(`a slow wallet check keeps the first post in place (connected=${connected})`, async ({ page, host }) => {
+    host.post(1, 'Top post')
+    await wallet(page, { delayed: true, connected })
+    await page.goto('/')
+    await expect(page.locator('.restoring-wallet')).toBeVisible()
+    const post = card(page, 1)
+    await expect(post).toBeVisible()
+    const before = await post.boundingBox()
+    await page.evaluate(() => window.finishAccounts())
+    await expect(page.locator(connected ? '.composer textarea' : 'main .connect-prompt')).toBeVisible()
+    await expect(post).toBeVisible()
+    expect(Math.abs((await post.boundingBox()).y - before.y)).toBeLessThanOrEqual(1)
   })
 
   test('a quoted post finishes loading before Home reveals the posts below it', async ({ page, host }) => {
@@ -390,7 +455,7 @@ for (const [width, reason] of [[320, 'curated'], [390, 'ens'], [390, null]]) {
   test(`phone reload keeps the first post steady as free posting is checked (${width}px, ${reason ?? 'ineligible'})`, async ({ page, host }) => {
     await page.setViewportSize({ width, height: 840 })
     host.post(1, 'Already in the stream')
-    await signIn(page)
+    await wallet(page)
     if (reason !== 'ens') {
       await page.route(`**/api/names/${author}`, route => route.fulfill({ json: { name: null, source: null, avatar: null } }))
     }

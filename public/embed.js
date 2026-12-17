@@ -8,7 +8,8 @@
 // different host than the one serving this script; data-target="#selector"
 // to put the frame inside an element instead of right after the script tag;
 // data-theme="light" or "dark" to match the page instead of the reader's
-// system setting.
+// system setting. Use data-min-height="380" to reserve space in CSS pixels
+// above a footer. Longer discussions still grow to fit all their replies.
 (() => {
   const script = document.currentScript
   if (!script) return
@@ -26,6 +27,8 @@
   frame.loading = 'lazy'
   frame.referrerPolicy = 'strict-origin'
   frame.style.cssText = 'display:block;width:100%;min-height:5rem;border:0;color-scheme:light dark'
+  const minimum = Number(script.dataset.minHeight)
+  if (Number.isSafeInteger(minimum) && minimum > 0) frame.style.minHeight = `max(5rem, ${minimum}px)`
   const target = script.dataset.target ? document.querySelector(script.dataset.target) : null
   if (target) target.append(frame)
   else script.insertAdjacentElement('afterend', frame)

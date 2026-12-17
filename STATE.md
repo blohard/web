@@ -305,9 +305,15 @@ usual notice and lets the next ready rows appear.
 A row observes the reads its cards already make for the body, parent context,
 quote, reply verdict and automatically opened pictures. Pictures settle after
 decoding or failure. Folded posts need no body. Names can arrive later.
-Link previews reserve the card's text and thumbnail space while metadata loads.
-An unavailable preview releases that space or yields to a post-link quote.
-The reader's picture settings still apply.
+A link preview gets up to 120 ms alongside the other reads before the list
+reveals its reserved space. A fast miss leaves just the post or a post-link
+quote. After that wait a late miss keeps the same footprint with a link to
+the destination or a compact quote. The reader's picture settings still apply.
+
+Home starts its post reads during the initial wallet check. A quick check
+settles before the first post appears. After the usual loading delay Home
+shows the posts and keeps the composer space even if the check comes back
+signed out. Only a connected account gets a composer.
 
 Visible rows stay mounted during refresh and paging. Explicitly opening a reply
 branch lets it load independently while another list is waiting. The existing

@@ -53,9 +53,11 @@
 
 {#if address && (deployment || host.keyringMarket(chain.id))}
   <section aria-label="account key settings">
-    <h2>account keys</h2>
+    <div class="key-heading">
+      <h2>account keys</h2>
+      {#if keyControls.available(chain, address)}<a class="small" href={href.keyring(chain.id, address)}>manage keyring</a>{/if}
+    </div>
     {#if deployment}<p><a href={href.keys(chain.id)}>account key activation</a></p>{/if}
-    {#if keyControls.available(chain, address)}<p><a href={href.keyring(chain.id, address)}>manage keyring</a></p>{/if}
   </section>
 {/if}
 
@@ -131,6 +133,8 @@
 {/snippet}
 
 <style>
+  .key-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .key-heading h2 { margin: 0; }
   .settings-picker { display: flex; align-items: center; gap: .75rem; }
   section {
     margin: 1rem;

@@ -59,8 +59,12 @@ for (const width of [1100, 390]) test(`profile identifies a holder of your key a
     await page.goto(`/u/84532/${stranger}`)
     await started.promise
     await expect(label).toHaveCount(0)
+    const tabs = page.locator('.profile-tabs')
+    await expect(tabs).toBeVisible()
+    const before = await tabs.boundingBox()
     release.resolve()
     await expect(label).toBeVisible()
+    expect((await tabs.boundingBox()).y).toBeCloseTo(before.y, 0)
     const bounds = await label.boundingBox()
     expect(bounds.x).toBeGreaterThanOrEqual(0)
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
