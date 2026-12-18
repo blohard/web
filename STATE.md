@@ -341,13 +341,16 @@ keeps the button mounted while the request runs. Each press starts a fresh
 The card readers batch cache misses for post bodies by hash and for key
 badges by chain, Board and market. The same scheduler in `shared/batch.ts`
 groups snapshots and key holdings. Each reader collects one turn of work
-with up to 50 entries per request and two requests in flight. Each snapshot
-ask stays together at one checkpoint. A quote discovered in a body can
-start another round. The request budget applies to each round separately.
+and keeps accepting entries while waiting for a slot, up to 50 per request
+and two requests in flight. Each snapshot stays together at one checkpoint.
+A quote discovered in a body can start another round. The request budget
+applies to each round separately.
 
 Body batches carry at most 512 KiB before base64 encoding. Ask again for
 deferred entries together. Singletons and records requiring attachment,
-peer or oversized reads use the anchored GET. Verify every body against
+peer or oversized reads use the anchored GET. These downloads share two
+separate slots so a slow peer cannot stall batches. When the host advertises
+no store, report missing bodies without a request. Verify every body against
 its requested hash before display. A bad record cannot invalidate its
 neighbors. Failed batches never trigger a burst of single requests.
 Missing posts share a timer for their one automatic retry. Attachments and

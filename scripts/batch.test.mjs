@@ -33,3 +33,21 @@ test('retry timers wake a group together and skip unmounted cards', t => {
   t.mock.timers.tick(1)
   assert.deepEqual(calls, [1, 3])
 })
+
+test('requests arriving while all slots are busy fill the waiting batch across turns', async () => {
+  const seen = [], release = Promise.withResolvers()
+  const read = batch(async asks => {
+    seen.push(asks.map(a => a.input))
+    await release.promise
+    for (const a of asks) a.resolve(a.input)
+  }, { concurrency: 1, weight: value => value })
+  const pending = []
+  for (const value of [1, 28, 22, 30, 20]) {
+    pending.push(read(value))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.deepEqual(seen, [[1]])
+  release.resolve()
+  assert.deepEqual(await Promise.all(pending), [1, 28, 22, 30, 20])
+  assert.deepEqual(seen, [[1], [28, 22], [30, 20]])
+})

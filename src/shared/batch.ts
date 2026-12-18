@@ -7,7 +7,7 @@ type Ask<Q, A> = {
 }
 
 /**
- * Collect one turn's cache misses per compatible group. Each reader owns its
+ * Collect compatible cache misses until a slot opens. Each reader owns its
  * cache and validation. Keep multi-entry requests together at one checkpoint.
  */
 export function batch<Q, A>(send: (asks: Ask<Q, A>[]) => Promise<void>,
@@ -22,11 +22,13 @@ export function batch<Q, A>(send: (asks: Ask<Q, A>[]) => Promise<void>,
       const asks: Ask<Q, A>[] = []
       queue = { asks, size: 0 }
       queues.set(group, queue)
-      queueMicrotask(() => {
+      // Slots.run awaits even a free slot, so callers in this turn can join.
+      void slots.run(() => {
+        // A full batch may already have a successor in this group.
         if (queues.get(group)?.asks === asks) queues.delete(group)
-        void slots.run(() => send(asks)).catch(error => {
-          for (const ask of asks) ask.reject(error)
-        })
+        return send(asks)
+      }).catch(error => {
+        for (const ask of asks) ask.reject(error)
       })
     }
     queue.size += size

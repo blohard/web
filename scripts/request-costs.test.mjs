@@ -206,3 +206,49 @@ test('a failed or truncated batch and a host making no progress never fan out in
     assert.ok(results.every(b => b.kind === 'error'))
   }
 })
+
+test('slow anchored downloads share the single-read limit and leave body batches free', async () => {
+  const records = Array.from({ length: 5 }, (_, i) => bodyRecord(`waiting for a peer ${i}`))
+  const read = i => loadBody(records[i].hash, { chainId: mock.chain.id, messageId: BigInt(i + 1) })
+  const release = Promise.withResolvers(), calls = [], pending = []
+  globalThis.fetch = async (url, init) => {
+    if (url === '/api/bodies') {
+      const { hashes } = JSON.parse(init.body)
+      calls.push(hashes.length)
+      return Response.json(hashes.map(() => ({ code: 'content_not_found' })))
+    }
+    calls.push('single')
+    await release.promise
+    return new Response(null, { status: 404 })
+  }
+  try {
+    for (const i of [0, 1, 2]) {
+      pending.push(read(i))
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    pending.push(read(3), read(4))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(calls, ['single', 'single', 2])
+  } finally {
+    release.resolve()
+    await Promise.all(pending)
+  }
+  assert.deepEqual(calls, ['single', 'single', 2, 'single'])
+})
+
+test('a gateway without a store reports missing bodies without fetching each post', async t => {
+  const previous = host.status
+  t.after(() => { host.status = previous })
+  host.status = { store: null }
+  const records = Array.from({ length: 3 }, (_, i) => bodyRecord(`no store ${i}`))
+  const read = i => loadBody(records[i].hash, { chainId: mock.chain.id, messageId: BigInt(i + 1) })
+  const calls = []
+  globalThis.fetch = async url => {
+    calls.push(url)
+    return Response.json({ code: 'no_store', error: 'this host stores no content' }, { status: 404 })
+  }
+  const single = await read(0)
+  const group = await Promise.all([read(1), read(2)])
+  assert.deepEqual([single, ...group].map(b => b.kind), ['missing', 'missing', 'missing'])
+  assert.deepEqual(calls, [])
+})

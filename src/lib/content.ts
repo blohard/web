@@ -23,11 +23,16 @@ const singles = new Slots(2)
 
 type BodyRead = { hash: Hex; anchor: Anchor; cap: number }
 
-async function unpack({ hash, anchor, cap }: BodyRead, item: { data?: unknown; code?: unknown }): Promise<Content> {
+function single({ hash, anchor }: BodyRead) {
+  return singles.run(() => fetchContent(hash, anchor))
+}
+
+async function unpack(input: BodyRead, item: { data?: unknown; code?: unknown }): Promise<Content> {
+  const { hash, cap } = input
   if (item?.code === 'taken_down') return { ok: false, reason: 'taken_down', detail: 'removed by this host' }
   if (item?.code === 'content_not_found') return { ok: false, reason: 'missing', detail: 'this host does not have the bytes' }
   // Only a peer pull, attachment or old oversized record needs the anchored route.
-  if (item?.code === 'fetch_single') return singles.run(() => fetchContent(hash, anchor))
+  if (item?.code === 'fetch_single') return single(input)
   if (item?.code !== undefined || typeof item?.data !== 'string' || item.data.length > Math.ceil(cap / 3) * 4) {
     throw new Error('invalid message body')
   }
@@ -38,8 +43,8 @@ async function unpack({ hash, anchor, cap }: BodyRead, item: { data?: unknown; c
 
 const grouped = batch<BodyRead, Content>(async asks => {
   if (asks.length === 1) {
-    const { hash, anchor } = asks[0].input
-    asks[0].resolve(await fetchContent(hash, anchor))
+    // Hand off the promise so a slow peer pull releases the batch slot immediately.
+    asks[0].resolve(single(asks[0].input))
     return
   }
   // Only oversized pages need a second request. Always require forward progress.
@@ -64,5 +69,6 @@ async function readBody(hash: Hex, anchor: Anchor): Promise<Content> {
 
 /** Share outstanding reads; reuse a completed body while it is fresh and retained. */
 export function loadBody(hash: Hex, anchor: Anchor): Promise<Body> {
+  if (host.status?.store === null) return Promise.resolve({ kind: 'missing' })
   return bodies.read(hash.toLowerCase(), async () => interpret(await readBody(hash, anchor)))
 }
