@@ -3,6 +3,7 @@
 import { SerialQueue } from '../shared/serial-queue'
 import { sharedRead } from '../shared/shared-read'
 import { getAddress } from 'viem'
+import { avatars, isInlineAvatar, isInlineKey } from './avatars'
 import { shortAddress } from './format'
 import { ApiError, requestPath } from './api'
 import { host } from './host.svelte'
@@ -11,7 +12,7 @@ import { readJSON, writeJSON } from './storage'
 type NameEntry = {
   name: string | null
   source: 'ens' | 'basenames' | null
-  /** The avatar the name's owner set, as an https URL, if any. */
+  /** HTTPS URL or the content hash of a separately cached inline picture. */
   avatar: string | null
   checkedAt: number
   error?: boolean
@@ -43,13 +44,16 @@ export function profileUrl(entry: NameEntry): string | null {
  * only in ENS's normalized spelling (host/src/names.rs), so a lookalike never
  * reaches here and the page does not carry the normalization tables.
  */
-export function checkedName(value: Omit<NameEntry, 'checkedAt'>): Omit<NameEntry, 'checkedAt'> {
+export function checkedName(value: Omit<NameEntry, 'checkedAt'>, stored = false): Omit<NameEntry, 'checkedAt'> {
   if (value.name === null) return { name: null, source: null, avatar: null }
   if (typeof value.name !== 'string' || new TextEncoder().encode(value.name).length > 255
     || !['ens', 'basenames'].includes(value.source ?? '')
     || (value.source === 'basenames' && !value.name.endsWith('.base.eth'))) throw new Error('invalid verified name')
   let avatar: string | null = null
-  if (typeof value.avatar === 'string' && value.avatar.length <= 2100) {
+  // A host can supply bytes, never a reference to a local cache entry.
+  if (typeof value.avatar === 'string' && (stored ? isInlineKey(value.avatar) : isInlineAvatar(value.avatar))) {
+    avatar = value.avatar
+  } else if (typeof value.avatar === 'string' && value.avatar.length <= 2100) {
     try {
       // Plain https only: no credentials or port to carry to the owner's server.
       const url = new URL(value.avatar)
@@ -67,7 +71,7 @@ export function pruneNames(entries: Record<string, NameEntry>, now = Date.now())
     if (!entry || entry.error || !Number.isFinite(entry.checkedAt) || entry.checkedAt > now
       || now - entry.checkedAt >= ttl(entry) || !/^0x[0-9a-f]{40}$/.test(key)) continue
     let value: NameEntry
-    try { value = { ...checkedName(entry), checkedAt: entry.checkedAt } } catch { continue }
+    try { value = { ...checkedName(entry, true), checkedAt: entry.checkedAt } } catch { continue }
     const size = JSON.stringify([key, value]).length * 2
     if (count >= 512 || bytes + size > (1 << 20)) break
     kept[key] = value
@@ -141,6 +145,12 @@ class Names {
     return this.entries[k]?.name ?? undefined
   }
 
+  /** A missing inline image can only be recovered from the owner's name record. */
+  async refillAvatar(address: string, key: string) {
+    const k = address.toLowerCase(), entry = this.entries[k]
+    if (host.status?.gateway?.names && entry?.avatar === key && !entry.error) await this.resolve(k)
+  }
+
   private resolve(k: string): Promise<void> {
     // A cold page queues names instead of flooding the host. Duplicate cards
     // already share inflight; cap the queue as well as the two active requests.
@@ -190,6 +200,7 @@ class Names {
         }
       }
       const found = checkedName(answer)
+      if (found.avatar?.startsWith('data:')) found.avatar = avatars.storeInline(k, found.avatar)
       entry = { ...found, checkedAt: Date.now() }
     } catch {
       // A failed check is not evidence that a known name or avatar disappeared.

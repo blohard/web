@@ -17,11 +17,13 @@
     const current = key, url = avatar, who = address
     if (!url) return
     let active = true, objectUrl: string | undefined
-    void avatars.read(who, url).then(blob => {
+    void avatars.read(who, url, () => names.refillAvatar(who, url)).then(image => {
       if (!active) return
-      if (blob instanceof Blob) objectUrl = URL.createObjectURL(blob)
-      // A failed CORS fetch may still work as an img; refused bytes never do.
-      picture = { key: current, src: objectUrl ?? (blob === null ? url : null) }
+      // Keep inline SVG in an image context. Never give it a same-origin blob URL.
+      if (image instanceof Blob) objectUrl = URL.createObjectURL(image)
+      // A failed CORS fetch may still work as an img. Refused bytes never do.
+      const src = typeof image === 'string' ? image : objectUrl ?? (image === null ? url : null)
+      picture = { key: current, src }
     })
     return () => {
       active = false

@@ -342,16 +342,28 @@ forgets it; a superseded completion cannot overwrite or remove the newer answer.
 
 ## Avatar ownership
 
-`lib/avatars.ts` shares downloads and caches blobs by account and source URL.
+`lib/avatars.ts` shares downloads and caches pictures by account and source.
+An HTTPS source identifies a downloaded blob. A name record can also supply
+a Base64 PNG, JPEG, WebP or SVG data URL of at most 8 KiB including its prefix.
+For these pictures the name cache and localStorage keep only an `inline:` key
+containing the SHA-256 hash of the complete URL. The URL itself lives in the
+bounded avatar cache and IndexedDB. Reloads check its format and hash before
+display. If the name outlives its picture, mounted copies share a name lookup
+that can restore it or supply an updated source.
+
+Inline data URLs go directly into an image element. They never become
+same-origin object URLs or document markup. Downloaded SVGs remain refused.
+The limit bounds stored bytes, not the cost of decoding or rendering an image.
+
 Each answer carries its timestamp: pictures are fresh for seven days from
 fetching (a disk hit does not restart that clock), failures and refusals for
 one hour. Fresh reads move an entry to the end of the cache; insertions drop
 expired entries, then the least recently read until at most 256 answers and
-32 MiB of blob bytes remain. IndexedDB keeps the existing seven-day cache,
+32 MiB of blob and inline data remain. IndexedDB keeps the existing seven-day cache,
 pruned in short background transactions after the first disk lookup. Memory
 eviction leaves those disk copies.
 
-Each mounted `Avatar` owns its object URL and revokes it when its account or
+For downloaded blobs, each mounted `Avatar` revokes its own object URL when its account or
 source changes, or when it unmounts. Late results for an old identity create
 no URL. A name-only update keeps the same image. Eviction affects subsequent
 cache reads, not mounted pictures, and does not trigger their refetch. The

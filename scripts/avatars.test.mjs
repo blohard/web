@@ -50,7 +50,7 @@ test('an avatar over the size limit is refused without being downloaded, and sho
   assert.equal((await avatars.read(address('a3'), 'https://pics.invalid/small')).size, 1000)
 })
 
-test('an SVG avatar is refused, fresh or cached', async () => {
+test('a downloaded SVG avatar is refused, fresh or cached', async () => {
   globalThis.fetch = async () => new Response('<svg xmlns="http://www.w3.org/2000/svg"/>', { headers: { 'content-type': 'image/svg+xml' } })
   assert.equal(await avatars.read(address('a4'), 'https://pics.invalid/vector.svg'), false)
   // A cached SVG from before the rule is not shown either.
@@ -61,6 +61,39 @@ test('an SVG avatar is refused, fresh or cached', async () => {
   const charset = address('a6')
   await tx(STORES.avatars, 'readwrite', (s) => s.put({ address: charset, url: 'https://pics.invalid/old2.svg', blob: new Blob(['<svg/>'], { type: 'image/svg+xml;charset=utf-8' }), fetchedAt: Date.now() }))
   assert.equal(await avatars.read(charset, 'https://pics.invalid/old2.svg'), false)
+})
+
+test('a stale or mismatched inline disk entry triggers one shared name read and never an image fetch', async () => {
+  const who = address('af'), data = 'data:image/png;base64,YQ=='
+  let downloads = 0
+  globalThis.fetch = async () => { downloads++; throw new Error('unexpected image fetch') }
+  const key = avatars.storeInline(who, data)
+  const disk = await tx(STORES.avatars, 'readonly', s => s.get(who))
+  assert.equal(disk.inline, data)
+  assert.equal(disk.url, key)
+  for (const bad of [
+    { ...disk, inline: 'data:image/png;base64,Yg==' },
+    { ...disk, inline: 'data:text/html;base64,YQ==' },
+    { ...disk, fetchedAt: Date.now() - 8 * 24 * 3600_000 },
+  ]) {
+    await tx(STORES.avatars, 'readwrite', s => s.put(bad))
+    const cold = new Avatars()
+    let reads = 0
+    const refill = async () => { reads++; cold.storeInline(who, data) }
+    const answers = await Promise.all([cold.read(who, key, refill), cold.read(who, key, refill)])
+    assert.deepEqual(answers, [data, data])
+    assert.equal(reads, 1)
+  }
+  assert.equal(downloads, 0)
+})
+
+test('a missing inline avatar backs off after a failed refill', async () => {
+  const who = address('ae'), key = 'inline:0x' + '1'.repeat(64)
+  let reads = 0
+  const failed = async () => { reads++; throw new Error('offline') }
+  assert.equal(await avatars.read(who, key, failed), false)
+  assert.equal(await avatars.read(who, key, failed), false)
+  assert.equal(reads, 1)
 })
 
 test('a failed avatar is asked about again after an hour, not kept for the life of the tab', async (t) => {
@@ -191,9 +224,10 @@ test('the memory byte cap evicts blobs without discarding disk copies or retaine
   const cold = await avatars.read(account(2), url)
   for (let i = 3; i <= 32; i++) await avatars.read(account(i), url)
   assert.equal(await avatars.read(account(1), url), retained, 'exactly 32 MiB fits')
-  await avatars.read(account(33), url)
+  // Even a small inline picture counts against the same byte budget.
+  avatars.storeInline(account(33), 'data:image/png;base64,YQ==')
   assert.equal(await avatars.read(account(1), url), retained, 'recent blob survives')
   assert.notEqual(await avatars.read(account(2), url), cold, 'oldest blob was evicted and cloned from disk')
-  assert.equal(calls, 33, 'eviction costs a disk read, not another network request')
+  assert.equal(calls, 32, 'eviction costs a disk read, not another network request')
   assert.equal((await cold.arrayBuffer()).byteLength, 1 << 20, 'an existing reader still owns its blob')
 })

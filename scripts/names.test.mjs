@@ -27,6 +27,25 @@ test('a name is displayed only as a well-formed answer from the host', () => {
   assert.equal(profileUrl({ name: 'alice.base.eth', source: 'basenames' }), 'https://www.base.org/name/alice')
 })
 
+test('only small standard Base64 image records can supply inline avatars', () => {
+  const entry = { name: 'alice.eth', source: 'ens' }
+  const checked = avatar => checkedName({ ...entry, avatar }).avatar
+  for (const kind of ['svg+xml', 'jpeg', 'png', 'webp']) {
+    const data = `data:image/${kind};base64,YWI=`
+    assert.equal(checked(data), data)
+  }
+  const prefix = 'data:image/webp;base64,'
+  const limit = prefix + 'AAAA'.repeat(Math.floor((8192 - prefix.length) / 4))
+  assert.equal(checked(limit), limit)
+  for (const invalid of [
+    limit + 'AAAA', 'data:text/html;base64,YQ==', 'data:image/svg+xml,<svg/>',
+    'data:image/svg+xml;charset=utf-8;base64,YQ==', 'data:image/svg+xml;base64,',
+    prefix + '!!!!', prefix + 'YQ', prefix + 'YR==', prefix + 'YQ==#x', prefix + 'YQ==\n',
+    'inline:0x' + 'a'.repeat(64),
+  ]) assert.equal(checked(invalid), null)
+  assert.equal(pruneNames({ [address('ab')]: { ...entry, avatar: limit, checkedAt: Date.now() } })[address('ab')].avatar, null)
+})
+
 test('cards sharing an address use one domain lookup, with no RPC fallback', async () => {
   const calls = []
   globalThis.fetch = async (url, init) => {

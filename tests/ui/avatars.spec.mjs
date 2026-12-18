@@ -140,6 +140,68 @@ for (const refused of [false, true]) test(`avatar ${refused ? 'refusal stays an 
   expect(await page.evaluate(() => avatarUrls.created)).toEqual([])
 })
 
+test('inline avatars survive reload, share a refill and never become object URLs', async ({ page, host }) => {
+  const svg = body => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">${body}</svg>`).toString('base64')
+  const inner = svg('<rect width="32" height="32" fill="red"/>')
+  const first = svg(`<image width="32" height="32" href="${inner}"/>`)
+  let avatar = first, requests = 0
+  await page.route(`**/api/names/${author}`, route => {
+    requests++
+    return route.fulfill({ json: { name: 'alice.eth', source: 'ens', avatar } })
+  })
+  await page.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL)
+    window.svgObjects = 0
+    URL.createObjectURL = blob => {
+      if (blob.type === 'image/svg+xml') window.svgObjects++
+      return create(blob)
+    }
+  })
+  host.post(1, 'First card')
+  host.post(2, 'Second card')
+  const picture = id => card(page, id).locator('img.avatar').first()
+  const saved = () => page.evaluate(() => localStorage.getItem('blohard.names.v2'))
+  await page.goto('/')
+  await loaded(picture(1))
+  await loaded(picture(2))
+  await expect(picture(1)).toHaveAttribute('src', first)
+  expect(await page.evaluate(() => window.svgObjects)).toBe(0)
+  await expect.poll(saved).toContain('inline:')
+  expect(await saved()).not.toContain('data:image')
+  await page.reload()
+  await loaded(picture(1))
+  await expect(picture(1)).toHaveAttribute('src', first)
+  expect(requests).toBe(1)
+
+  // A retained name can outlive its picture. One lookup also picks up a changed avatar.
+  await page.evaluate(async () => {
+    const { tx, STORES } = await import('/src/lib/db.ts')
+    await tx(STORES.avatars, 'readwrite', store => store.clear())
+  })
+  avatar = 'data:image/png;base64,' + png.toString('base64')
+  await page.reload()
+  await loaded(picture(1))
+  await loaded(picture(2))
+  await expect(picture(1)).toHaveAttribute('src', avatar)
+  expect(requests).toBe(2)
+})
+
+test('undecodable inline bytes leave the verified name and identicon in place', async ({ page, host }) => {
+  await page.route(`**/api/names/${author}`, route => route.fulfill({
+    json: { name: 'alice.eth', source: 'ens', avatar: 'data:image/svg+xml;base64,YQ==' },
+  }))
+  await page.addInitScript(() => {
+    window.failedImage = new Promise(resolve => document.addEventListener('error', event => {
+      if (event.target instanceof HTMLImageElement && event.target.src.startsWith('data:image/svg+xml')) resolve(true)
+    }, true))
+  })
+  host.post(1, 'An unavailable avatar')
+  await page.goto('/')
+  await page.evaluate(() => window.failedImage)
+  await expect(card(page, 1)).toContainText('alice.eth')
+  await expect(card(page, 1).locator('svg.avatar')).toBeVisible()
+})
+
 for (const width of [1100, 390]) test(`avatars render through stream, thread and Back at ${width}px`, async ({ page, host }) => {
   await page.setViewportSize({ width, height: 800 })
   host.post(1, 'An author with an avatar')

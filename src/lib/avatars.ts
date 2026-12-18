@@ -3,13 +3,28 @@
 // author ever seen.
 // Fetching an image reveals the visit to its host; caching reduces those requests.
 // A name owner controls what the avatar URL returns, so the download is bounded
-// while it streams, and SVG is refused: as an image its scripts are inert, but
+// while it streams, and downloaded SVG is refused: as an image its scripts are inert, but
 // a blob URL of ours opened as a document would run them as this origin.
+import { sha256, stringToBytes } from 'viem'
 import { sharedRead } from '../shared/shared-read'
 import { responseBytes, ResponseTooLarge } from '../shared/response-bytes.ts'
 import { STORES, across, tx } from './db'
 
-type Cached = { address: string; url: string; blob: Blob; fetchedAt: number }
+type Cached = { address: string; url: string; fetchedAt: number } & ({ blob: Blob } | { inline: string })
+const MAX_INLINE = 8 << 10
+
+/** Only these complete data URLs may reach an image element. Check disk hits too. */
+export function isInlineAvatar(data: string): boolean {
+  if (data.length > MAX_INLINE || !/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,/.test(data)) return false
+  const encoded = data.slice(data.indexOf(',') + 1)
+  // atob alone accepts missing padding and whitespace.
+  try { return !!encoded && btoa(atob(encoded)) === encoded } catch { return false }
+}
+
+export const isInlineKey = (key: string) => /^inline:0x[0-9a-f]{64}$/.test(key)
+const inlineKey = (data: string) => 'inline:' + sha256(stringToBytes(data))
+const cacheKey = (address: string, url: string) => JSON.stringify([address.toLowerCase(), url])
+
 const TTL = 7 * 24 * 60 * 60_000
 const MAX_BYTES = 1 << 20
 const TIMEOUT_MS = 15_000
@@ -28,10 +43,11 @@ const showable = (type: string) => {
   return bare.startsWith('image/') && bare !== 'image/svg+xml'
 }
 
-/** null permits the original URL as a fallback; false refuses the image. */
-type Picture = Blob | null | false
+/** Strings are checked inline images. Only a failed HTTPS request permits URL fallback (null). */
+type Picture = Blob | string | null | false
 type Entry = { picture: Picture; at: number }
-const fresh = (entry: Entry) => Date.now() - entry.at < (entry.picture instanceof Blob ? TTL : NEGATIVE_TTL)
+const fresh = (entry: Entry) => Date.now() - entry.at < (entry.picture ? TTL : NEGATIVE_TTL)
+const size = (p: Picture) => typeof p === 'string' ? p.length : p ? p.size : 0
 
 export class Avatars {
   // Least recently read first. Mounted components retain their own picture;
@@ -61,9 +77,22 @@ export class Avatars {
     } while (after !== undefined)
   }
 
-  /** Share blobs, never object URLs. Each mounted avatar owns its URL's lifetime. */
-  read(address: string, url: string): Promise<Picture> {
-    const k = JSON.stringify([address.toLowerCase(), url])
+  private async save(value: Cached) {
+    await tx(STORES.avatars, 'readwrite', s => { s.put(value) }).catch(() => {})
+    this.pruning ??= this.prune().catch(() => {})
+  }
+
+  /** Seed memory before publishing the name. Only the small key goes into localStorage. */
+  storeInline(address: string, data: string): string {
+    const url = inlineKey(data), at = Date.now()
+    this.remember(cacheKey(address, url), { picture: data, at })
+    void this.save({ address: address.toLowerCase(), url, inline: data, fetchedAt: at })
+    return url
+  }
+
+  /** Each mounted avatar owns its object URL. Inline images never get one. */
+  read(address: string, url: string, refill?: () => Promise<void>): Promise<Picture> {
+    const k = cacheKey(address, url)
     const known = this.ready.get(k)
     if (known && fresh(known)) {
       this.ready.delete(k)
@@ -72,13 +101,32 @@ export class Avatars {
     }
     this.ready.delete(k)
     return sharedRead(this.inflight, k, async () => {
-      const entry = await this.load(address.toLowerCase(), url)
-      this.remember(k, entry)
-      return entry.picture
+      const who = address.toLowerCase()
+      const hit = await tx<Cached | undefined>(STORES.avatars, 'readonly', s => s.get(who)).catch(() => undefined)
+      this.pruning ??= this.prune().catch(() => {})
+      const cached = hit && hit.url === url && Number.isFinite(hit.fetchedAt) && Date.now() - hit.fetchedAt < TTL
+
+      if (isInlineKey(url)) {
+        if (cached && 'inline' in hit && typeof hit.inline === 'string' && isInlineAvatar(hit.inline) && inlineKey(hit.inline) === url) {
+          return this.remember(k, { picture: hit.inline, at: hit.fetchedAt })
+        }
+        // The name survived its picture. One shared name read can restore
+        // this key or publish a different one, which the card will follow.
+        if (!this.ready.has(k)) await refill?.().catch(() => {})
+        return this.ready.get(k)?.picture ?? this.remember(k, { picture: REFUSED, at: Date.now() })
+      }
+
+      if (cached && 'blob' in hit && hit.blob instanceof Blob && showable(hit.blob.type) && hit.blob.size <= MAX_BYTES) {
+        return this.remember(k, { picture: hit.blob, at: hit.fetchedAt })
+      }
+      const blob = await download(url).catch(() => null)
+      const at = Date.now()
+      if (blob) await this.save({ address: who, url, blob, fetchedAt: at })
+      return this.remember(k, { picture: blob, at })
     })
   }
 
-  private remember(k: string, entry: Entry) {
+  private remember(k: string, entry: Entry): Picture {
     this.ready.delete(k)
     this.ready.set(k, entry)
     // Recount this small bounded cache on insertion instead of maintaining
@@ -86,34 +134,14 @@ export class Avatars {
     let bytes = 0
     for (const [key, value] of this.ready) {
       if (!fresh(value)) this.ready.delete(key)
-      else if (value.picture instanceof Blob) bytes += value.picture.size
+      else bytes += size(value.picture)
     }
     for (const [key, value] of this.ready) {
       if (this.ready.size <= MAX_ENTRIES && bytes <= MAX_CACHED_BYTES) break
       this.ready.delete(key)
-      if (value.picture instanceof Blob) bytes -= value.picture.size
+      bytes -= size(value.picture)
     }
-  }
-
-  private async load(address: string, url: string): Promise<Entry> {
-    try {
-      const hit = await tx<Cached | undefined>(STORES.avatars, 'readonly', (s) => s.get(address) as IDBRequest<Cached | undefined>).catch(() => undefined)
-      this.pruning ??= this.prune().catch(() => {})
-      if (hit && hit.url === url && Date.now() - hit.fetchedAt < TTL && showable(hit.blob.type) && hit.blob.size <= MAX_BYTES) {
-        return { picture: hit.blob, at: hit.fetchedAt }
-      }
-      const blob = await download(url)
-      if (blob === REFUSED) {
-        return { picture: REFUSED, at: Date.now() }
-      }
-      const at = Date.now()
-      await tx(STORES.avatars, 'readwrite', (s) => {
-        s.put({ address, url, blob, fetchedAt: at } satisfies Cached)
-      }).catch(() => {})
-      return { picture: blob, at }
-    } catch {
-      return { picture: null, at: Date.now() }
-    }
+    return entry.picture
   }
 }
 
