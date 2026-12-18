@@ -92,7 +92,7 @@ test('a late body from an in-place refresh preserves position after expanding re
   await expect(card(page, 15)).toBeVisible()
   const slow = host.post(22, 'A slow post\n\n' + 'Additional text that arrives after the reader has scrolled.\n'.repeat(6))
   const started = deferred(), release = deferred()
-  await page.route(`**/api/content/${slow.content_hash}*`, async route => {
+  await page.route(host.individual(slow.content_hash), async route => {
     started.resolve()
     await release.promise
     await route.fallback()
@@ -428,7 +428,7 @@ for (const view of ['thread', 'stream']) test(`${view} replies keep later cards 
     }
     await route.fallback()
   })
-  await page.route(`**/api/content/${slow.content_hash}?*`, async route => {
+  await page.route(host.individual(slow.content_hash), async route => {
     bodyStarted.resolve()
     await releaseBody.promise
     await route.fallback()
@@ -550,7 +550,7 @@ test('stream switches show a spinner only after 300 ms, through the first-screen
     await (curated ? curatedRelease : everyoneRelease).promise
     await route.fallback()
   })
-  await page.route(`**/api/content/${other.content_hash}?*`, async route => {
+  await page.route(host.individual(other.content_hash), async route => {
     bodyStarted.resolve()
     await bodyRelease.promise
     await route.fallback()
@@ -595,7 +595,7 @@ for (const pageMs of [200, 350]) test(`show more posts shares one spinner delay 
   await page.clock.runFor(500) // The stream's opening delay has already elapsed.
   const read = deferred(), body = deferred()
   await page.route('**/feed', async route => { await read.promise; await route.fallback() }, { times: 1 })
-  await page.route(`**/api/content/${posts[24].content_hash}?*`, async route => { await body.promise; await route.fallback() })
+  await page.route(host.individual(posts[24].content_hash), async route => { await body.promise; await route.fallback() })
   const more = page.getByRole('button', { name: '[ show more posts ]', exact: true })
   const spinners = page.locator('.stream-start .spinner:visible')
   try {
@@ -633,7 +633,7 @@ test('notifications share one spinner delay across the page read and card prepar
   await notificationWallet(page)
   const read = deferred(), body = deferred(), started = deferred(), bodyStarted = deferred()
   await page.route('**/notifications', async route => { started.resolve(); await read.promise; await route.fallback() })
-  await page.route(`**/api/content/${reply.content_hash}?*`, async route => { bodyStarted.resolve(); await body.promise; await route.fallback() })
+  await page.route(host.individual(reply.content_hash), async route => { bodyStarted.resolve(); await body.promise; await route.fallback() })
   await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
   await page.clock.pauseAt(new Date('2026-10-04T12:00:00Z'))
   await page.goto('/#/notifications')
@@ -659,7 +659,7 @@ for (const notifications of [true, false]) test(`paging ${notifications ? 'notif
   const posts = Array.from({ length: 21 }, (_, i) => host.post(i + 2, `Reply ${i + 2}`, { who: stranger, parent: 1 }))
   if (notifications) await notificationWallet(page)
   const started = deferred(), release = deferred()
-  await page.route(`**/api/content/${posts[next - 2].content_hash}*`, async route => {
+  await page.route(host.individual(posts[next - 2].content_hash), async route => {
     started.resolve(); await release.promise; await route.fallback()
   })
   await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
@@ -690,7 +690,7 @@ test('a stream row keeps one reply spinner from the thread read through its list
   await expect(card(page, 1)).toBeVisible()
   const pageStarted = deferred(), pageRelease = deferred(), bodyStarted = deferred(), bodyRelease = deferred()
   await page.route('**/replies', async route => { pageStarted.resolve(); await pageRelease.promise; await route.fallback() })
-  await page.route(`**/api/content/${reply.content_hash}?*`, async route => { bodyStarted.resolve(); await bodyRelease.promise; await route.fallback() })
+  await page.route(host.individual(reply.content_hash), async route => { bodyStarted.resolve(); await bodyRelease.promise; await route.fallback() })
   const count = card(page, 1).locator('button.reply-count').first()
   try {
     await count.click()

@@ -14,6 +14,7 @@ const { savePending, listPending } = await load('features/publishing/pending.ts'
 const { TOMBSTONE } = await load('lib/board.ts')
 const { bodyRecord } = await load('features/publishing/posting.ts')
 const { loadBody } = await load('lib/content.ts')
+const { host } = await load('lib/host.svelte.ts')
 const sessions = new Map()
 beforeEach(() => { sessions.clear(); install() })
 after(teardown)
@@ -150,4 +151,58 @@ test('a hundred cards sharing one body make one download; a miss retries once an
   assert.ok(loaded.every((b) => b.kind === 'text' && b === loaded[0]))
   const refreshed = await budget({}, cards)
   assert.ok(refreshed.every((b) => b === loaded[0]))
+})
+
+test('a body batch checks each hash and cap, keeps good siblings and only refetches explicit peer misses', async () => {
+  host.status = { store: { max_content_size: 128 } }
+  const records = Array.from({ length: 7 }, (_, i) => bodyRecord(`mixed batch ${i}`))
+  const encoded = i => ({ data: Buffer.from(records[i].bytes).toString('base64') })
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push(url)
+    if (url !== '/api/bodies') return new Response(records[6].bytes)
+    const { hashes } = JSON.parse(init.body)
+    if (calls.length > 1) return Response.json(hashes.map(hash => encoded(records.findIndex(r => r.hash === hash))))
+    assert.deepEqual(hashes, records.map(r => r.hash))
+    return Response.json([encoded(0), encoded(0), { code: 'taken_down' }, { code: 'content_not_found' },
+      { data: Buffer.alloc(129).toString('base64') }, { data: '!!!' }, { code: 'fetch_single' }])
+  }
+  const read = () => Promise.all(records.map((r, i) => loadBody(r.hash, { chainId: mock.chain.id, messageId: BigInt(i + 1) })))
+  const first = await read()
+  assert.deepEqual(first.map(b => b.kind), ['text', 'mismatch', 'taken-down', 'missing', 'error', 'error', 'text'])
+  assert.deepEqual(calls, ['/api/bodies', `/api/content/${records[6].hash}?chain_id=${mock.chain.id}&message_id=7`])
+  const next = await read()
+  assert.ok(next.every((b, i) => b.text === `mixed batch ${i}`))
+  assert.equal(first[0], next[0])
+  assert.equal(first[6], next[6])
+  assert.equal(calls.length, 3)
+})
+
+test('large stores return small bodies together and overflow continues as one smaller batch', async () => {
+  host.status = { store: { max_content_size: 1 << 20 } }
+  const records = Array.from({ length: 4 }, (_, i) => bodyRecord(`overflow batch ${i}`))
+  const sizes = []
+  globalThis.fetch = async (url, init) => {
+    const { hashes } = JSON.parse(init.body)
+    sizes.push(hashes.length)
+    return Response.json(hashes.map((hash, i) => sizes.length === 1 && i > 0
+      ? { code: 'deferred' } : { data: Buffer.from(records.find(r => r.hash === hash).bytes).toString('base64') }))
+  }
+  const results = await Promise.all(records.map((r, i) => loadBody(r.hash, { chainId: mock.chain.id, messageId: BigInt(i + 1) })))
+  assert.deepEqual(sizes, [4, 3])
+  assert.deepEqual(results.map(b => b.text), records.map((_, i) => `overflow batch ${i}`))
+})
+
+test('a failed or truncated batch and a host making no progress never fan out into single reads', async () => {
+  const records = Array.from({ length: 20 }, (_, i) => bodyRecord(`failed batch ${i}`))
+  for (const response of [null, [{ code: 'content_not_found' }], Array(20).fill({ code: 'deferred' })]) {
+    const calls = []
+    globalThis.fetch = async url => {
+      calls.push(url)
+      return response ? Response.json(response) : new Response(null, { status: 503 })
+    }
+    const results = await Promise.all(records.map((r, i) => loadBody(r.hash, { chainId: mock.chain.id, messageId: BigInt(i + 1) })))
+    assert.deepEqual(calls, ['/api/bodies'])
+    assert.ok(results.every(b => b.kind === 'error'))
+  }
 })

@@ -189,7 +189,7 @@ test('a kept preview moves into its parent list after readiness and survives pag
   await card(page, 1).getByRole('button', { name: '1 more reply', exact: true }).click()
   await expect.poll(() => ids(page)).toEqual([1, 2, 60, 44])
   const release = deferred(), started = deferred()
-  await page.route(`**/api/content/${replies[0].content_hash}?*`, async route => { started.resolve(); await release.promise; await route.fallback() })
+  await page.route(host.individual(replies[0].content_hash), async route => { started.resolve(); await release.promise; await route.fallback() })
   try {
     await card(page, 2).getByRole('button', { name: '45 replies', exact: true }).click()
     await started.promise
@@ -264,7 +264,7 @@ test('preview counts open only their own replies, then keep expansion when the p
   host.post(6, 'Unopened grandchild', { parent: 3 })
   const reads = [], started = deferred(), release = deferred()
   await page.route('**/replies', async route => { reads.push(route.request().postDataJSON().parent); await route.fallback() })
-  await page.route(`**/api/content/${extra.content_hash}?*`, async route => { started.resolve(); await release.promise; await route.fallback() })
+  await page.route(host.individual(extra.content_hash), async route => { started.resolve(); await release.promise; await route.fallback() })
   await mount(page, host, { root: { id: 1, post: root, drawn: 1, joins: true },
     cards: [preview(parent, 1, true), preview(child)], counts: [[1, 2], [2, 2], [3, 1]] })
   await expect(card(page, 3)).toBeVisible()

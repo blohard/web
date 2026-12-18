@@ -316,6 +316,12 @@ post://${app.chain.id}/${rootId}?commit=${rootRecord.commitment}`)
     const list = { registry: stack.registry.address, owner: stack.account.address, id: keccak256(stringToHex("load-test")) }
     assert.equal(app.chain.curated, true, "the host enables local curation")
     const listKey = { registry: list.registry, owner: list.owner, list: list.id }
+    const { loadBody } = await app.load('lib/content.ts')
+    const bodies = await Promise.all([reply, quoted].map((post, i) =>
+      loadBody([body, quoteBody][i].hash, { chainId: app.chain.id, messageId: post.id })))
+    assert.deepEqual(bodies.map(b => b.kind), ['text', 'text'])
+    assert.ok(bodies[0].text.startsWith('integration: hello'))
+    assert.ok(bodies[1].text.startsWith('integration: quoting'))
     const snapshot = await app.api.snapshots(app.chain, [rootId, quoted.id], [author.address], [{ list: listKey, member: author.address }, { list: listKey, member: stack.account.address }])
     assert.deepEqual(snapshot.items.map((r) => app.api.integer(r.id)), [rootId, quoted.id])
     assert.deepEqual(snapshot.memberships, [true, false])
@@ -485,7 +491,7 @@ post://${app.chain.id}/${rootId}?commit=${rootRecord.commitment}`)
       .replace(/^\/api\/names\/resolve\/[^/]+$/, '/api/names/resolve/{name}')
       .replace(/\/0x[0-9a-fA-F]+$/, '/{hex}')
       .replace(/\/\d+$/, '/{id}')))
-    const documented = ['/api/status', '/api/host-policy', '/api/bot-declaration', '/api/host-policy/takedowns', '/api/host-policy/takedowns/read', '/api/publish', '/api/content/{hex}', '/api/names/{hex}', '/api/names/resolve/{name}', '/api/relay/status', '/api/relay/{chain}/eligibility/{hex}', '/api/relay/{chain}/post',
+    const documented = ['/api/status', '/api/host-policy', '/api/bot-declaration', '/api/host-policy/takedowns', '/api/host-policy/takedowns/read', '/api/publish', '/api/content/{hex}', '/api/bodies', '/api/names/{hex}', '/api/names/resolve/{name}', '/api/relay/status', '/api/relay/{chain}/eligibility/{hex}', '/api/relay/{chain}/post',
       ...['message/{id}', 'feed', 'replies', 'notifications', 'references', 'state', 'list', 'lookup', 'changes', 'admission', 'post-estimate', 'transaction/{hex}'].map((r) => `/api/chains/{chain}/${r}`)]
     assert.deepEqual(documented.filter((r) => !seen.has(r)), [], 'every client route was answered by the real services')
     assert.deepEqual([...seen].filter((r) => !documented.includes(r)), [], 'no undocumented route was used')

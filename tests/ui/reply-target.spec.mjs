@@ -36,7 +36,7 @@ test('a direct replies link follows a late parent body and restores a manually c
   const root = host.post(1, 'Late parent body\n\n' + 'A paragraph that makes the parent taller.\n\n'.repeat(40))
   host.post(2, 'The first reply', { parent: 1 })
   const started = deferred(), release = deferred()
-  await page.route(`**/api/content/${root.content_hash}*`, async route => {
+  await page.route(host.individual(root.content_hash), async route => {
     started.resolve()
     await release.promise
     await route.fallback()

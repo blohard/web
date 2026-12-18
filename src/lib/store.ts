@@ -139,12 +139,15 @@ function recordLimit(): number {
   return store ? Math.max(store.max_content_size, store.attachments?.max_bytes ?? 0) : BASELINE_RECORD_BYTES
 }
 
-/**
- * Fetch content by hash and verify it. Never returns unverified bytes. With
- * `anchor`, a host that lacks the record can pull it from a peer
- * (https://github.com/blohard/host/blob/main/STORE_API.md).
- * The body is read up to the largest record the host stores, never beyond.
- */
+/** A response slot alone never authenticates a record. */
+export function verifiedContent(hash: Hex, bytes: Uint8Array): Content {
+  const actual = hashOf(bytes)
+  if (actual.toLowerCase() !== hash.toLowerCase()) {
+    return { ok: false, reason: 'mismatch', detail: `host returned bytes hashing to ${actual}` }
+  }
+  return { ok: true, bytes }
+}
+
 /** `ms` from now, or sooner when `signal` aborts: a reader that left stops its download. */
 function within(ms: number, signal?: AbortSignal): AbortSignal {
   const timeout = AbortSignal.timeout(ms)
@@ -158,6 +161,12 @@ function within(ms: number, signal?: AbortSignal): AbortSignal {
   return either.signal
 }
 
+/**
+ * Fetch content by hash and verify it. Never returns unverified bytes. With
+ * `anchor`, a host that lacks the record can pull it from a peer
+ * (https://github.com/blohard/host/blob/main/STORE_API.md).
+ * The body is read up to the largest record the host stores, never beyond.
+ */
 export async function fetchContent(hash: Hex, anchor?: Anchor, signal?: AbortSignal): Promise<Content> {
   const query = anchor ? `?chain_id=${anchor.chainId}&message_id=${anchor.messageId}` : ''
   try {
@@ -177,11 +186,7 @@ export async function fetchContent(hash: Hex, anchor?: Anchor, signal?: AbortSig
       if (e instanceof ResponseTooLarge) return { ok: false, reason: 'error', detail: 'the host sent more bytes than any record it stores' }
       throw e
     }
-    const actual = hashOf(bytes)
-    if (actual.toLowerCase() !== hash.toLowerCase()) {
-      return { ok: false, reason: 'mismatch', detail: `host returned bytes hashing to ${actual}` }
-    }
-    return { ok: true, bytes }
+    return verifiedContent(hash, bytes)
   } catch {
     // A response can fail after its headers arrive, while reading the body.
     return { ok: false, reason: 'error', detail: 'could not download the content from the host' }

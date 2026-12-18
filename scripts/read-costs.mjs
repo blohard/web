@@ -66,7 +66,7 @@ try {
   const nodeUrl = `http://127.0.0.1:${nodePort}`, site = `http://127.0.0.1:${hostPort}`
   start('anvil', ['--host', '127.0.0.1', '--port', `${nodePort}`, '--chain-id', '810339', '--accounts', '20', '--silent'])
   const chain = { id: 810339, name: 'read costs', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [nodeUrl] } } }
-  const reader = createPublicClient({ chain, transport: http(nodeUrl, { retryCount: 0 }) })
+  const reader = createPublicClient({ chain, pollingInterval: 100, transport: http(nodeUrl, { retryCount: 0 }) })
   await until(async () => (await reader.getChainId()) === chain.id)
   const accounts = Array.from({ length: 20 }, (_, addressIndex) => mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex }))
   const wallets = accounts.map((account) => createWalletClient({ account, chain, transport: http(nodeUrl) }))
@@ -79,13 +79,17 @@ try {
     return { abi, address: receipt.contractAddress, block: Number(receipt.blockNumber) }
   }
   const board = await deploy('Board')
+  const market = await deploy('AccountKeys', [accounts[0].address])
+  const bodies = []
   // Twenty distinct authors, twenty roots, then a reply with twenty direct
   // replies of its own. Two seconds per post, followed by 4,000 empty blocks.
   let id = 0n
   async function post(author, parent) {
     await reader.request({ method: 'evm_increaseTime', params: [2] })
+    const body = `version/1 text/plain\nread-cost fixture ${++id}`
+    bodies.push(body)
     const hash = await wallets[author].writeContract({ address: board.address, abi: board.abi, functionName: 'post',
-      args: [keccak256(stringToHex(`read-cost fixture ${++id}`)), parent, zeroAddress, '0x'], gas: 500000n })
+      args: [keccak256(stringToHex(body)), parent, zeroAddress, '0x'], gas: 500000n })
     if ((await reader.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`fixture #${id} reverted`)
     return id
   }
@@ -130,6 +134,11 @@ public_rpc_url = "${nodeUrl}"
 contract = "${board.address}"
 start_block = ${board.block}
 confirmations = 2
+[[keyrings]]
+chain = ${chain.id}
+market = "${market.address}"
+start_block = ${market.block}
+[store]
 [gateway]
 `)
   const samples = []
@@ -146,6 +155,20 @@ confirmations = 2
       return BigInt(answer.at.checkpoint?.block ?? 0) === head - 2n
     })
     const ingestionMs = Math.round(performance.now() - ingestionStart)
+    // Publish after acceptance. Fixture setup, including visitor backoff, stays outside the timing.
+    await until(async () => (await fetch(`${site}/api/chains/${chain.id}/key-activations`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accounts: [accounts[0].address] }),
+    })).ok)
+    for (const [i, body] of bodies.entries()) {
+      const url = `${site}/api/publish?chain_id=${chain.id}&message_id=${i + 1}`
+      for (let attempt = 0; ; attempt++) {
+        const result = await fetch(url, { method: 'POST', body })
+        const detail = await result.text()
+        if (result.status === 200) break
+        if (result.status !== 429 || attempt >= 3) throw new Error(`seed body ${i + 1}: ${result.status} ${detail}`)
+        await sleep(1000 * (Number(result.headers.get('retry-after')) || 2))
+      }
+    }
     for (const warmth of ['first-tab', 'second-tab']) {
       const result = `${dir}/${view}-${warmth}.json`, config = `${result}.config`
       await writeFile(config, JSON.stringify({ site, counter, latency, view, host: warmth, thread: String(thread), result }))
@@ -159,10 +182,10 @@ confirmations = 2
     await stop(host)
   }
   const report = { date: new Date().toISOString(), node: process.version, latency_ms_per_leg: latency,
-    revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-    uncommitted_changes: execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).length > 0,
+    revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: web, encoding: 'utf8' }).trim(),
+    uncommitted_changes: execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: web, encoding: 'utf8' }).length > 0,
     fixture: { roots: 20, authors: 20, replies: 21, thread: String(thread), head: String(head), confirmations: 2 },
-    scope: 'Actual app readers and visible-card gates against a fully ingested index. No DOM, bodies, names, avatars, sponsor list, quotes or custom gates. Fixed chain. Upstream counts include the background follower. Ingestion timed separately. Debug host binary.', samples }
+    scope: 'Actual app readers and visible-card gates, bodies and badges against a fully ingested index. No DOM, names, avatars, sponsor list, quotes or custom gates. Fixed chain. Upstream counts include the background follower. Ingestion timed separately. Debug host binary.', samples }
   await mkdir(dirname(out), { recursive: true })
   await writeFile(out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' })
   console.table(samples.map((s) => ({ view: s.view, host: s.host, phase: s.phase, data_ms: s.data_ms, settled_ms: s.settled_ms,

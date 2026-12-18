@@ -19,11 +19,15 @@ try {
   const { gates } = await load('lib/gates.svelte.ts')
   const status = await (await realFetch(`${config.site}/api/status`)).json()
   const chain = status.chains[0]
+  const { host } = await load('lib/host.svelte.ts')
+  host.status = status
+  const { loadBody } = await load('lib/content.ts')
+  const { keyBadges } = await load('features/keys/key-badges.ts')
   let calls, requests, bytes
   globalThis.fetch = async (url, init) => {
     const target = new URL(url, config.site)
-    if (target.origin !== config.site || !target.pathname.startsWith(`/api/chains/${chain.id}/`)) throw new Error(`unexpected reader endpoint: ${target.pathname}`)
-    const name = target.pathname.split('/')[4]
+    if (target.origin !== config.site || (target.pathname !== '/api/bodies' && !target.pathname.startsWith(`/api/chains/${chain.id}/`))) throw new Error(`unexpected reader endpoint: ${target.pathname}`)
+    const name = target.pathname === '/api/bodies' ? 'bodies' : target.pathname.split('/')[4]
     calls[name] = (calls[name] ?? 0) + 1; requests++
     await sleep(config.latency)
     const response = await realFetch(target, init)
@@ -31,7 +35,13 @@ try {
     return new Response(body, { status: response.status, headers: response.headers })
   }
   async function card(msg) {
-    if (await gates.ensureMessage(chain, msg.id) === zeroAddress) await gates.ensureAuthor(chain, msg.author)
+    const [body, active, gate] = await Promise.all([
+      loadBody(msg.contentHash, { chainId: chain.id, messageId: msg.id }),
+      keyBadges.read(chain, status.keyrings[0].market, msg.author),
+      gates.ensureMessage(chain, msg.id),
+    ])
+    if (body.text !== `read-cost fixture ${msg.id}` || active !== false) throw new Error(`wrong body or badge on #${msg.id}`)
+    if (gate === zeroAddress) await gates.ensureAuthor(chain, msg.author)
   }
   const samples = []
   for (const phase of ['load', 'refresh']) {
@@ -59,6 +69,9 @@ try {
       if (slice.list.some((r) => slice.children.counts.get(r.id) !== 0)) throw new Error('reply counts did not finish')
     }
     const settled = performance.now() - start
+    for (const kind of ['bodies', 'key-activations']) {
+      if ((calls[kind] ?? 0) !== (phase === 'load' ? 1 : 0)) throw new Error(`unexpected ${kind} calls: ${JSON.stringify(calls)}`)
+    }
     const upstream = await (await realFetch(`${config.counter}/end`)).json()
     if (upstream.errors !== 0) throw new Error(`upstream errors: ${JSON.stringify(upstream)}`)
     samples.push({ view: config.view, host: config.host, phase, visible,

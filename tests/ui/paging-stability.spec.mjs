@@ -63,7 +63,7 @@ for (const width of [1100, 390]) test(`show more posts keeps the last displayed 
   await expect(card(page, 26)).toBeInViewport()
   const divider = (await page.getByRole('navigation', { name: 'stream pagination' }).boundingBox()).y
   const release = deferred()
-  await page.route(`**/api/content/${posts[24].content_hash}*`, async route => {
+  await page.route(host.individual(posts[24].content_hash), async route => {
     await release.promise
     await route.fallback()
   })

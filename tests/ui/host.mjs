@@ -17,7 +17,7 @@ export const test = base.extend({
       start_block: 0, confirmations: 5, curated: false, blocklist: null, blocking: null, key_gates: null }
     const state = { chain, policy: null, takedowns: { revision: '0', hashes: [] }, rows: new Map(), events: [],
       at: { generation: hash('aa'), sequence: '0', checkpoint: { block: '0', hash: hash('bb') } } }
-    const bodies = new Map(), errors = []
+    const bodies = new Map(), singles = new Set(), errors = []
     function post(id, text, { who = author, parent = 0 } = {}) {
       const bytes = Buffer.from(`version/1 text/plain\n${text}`)
       const contentHash = keccak256(bytes), timestamp = 1_800_000_000 + id
@@ -56,6 +56,13 @@ export const test = base.extend({
         case '/api/status': return response({ verifier: 'chains', chains: [chain], host_policy: state.policy,
           store: { max_content_size: 4096, envelope: { version: 1 }, attachments: null },
           gateway: { names: true, link_previews: false }, keyrings: [] })
+        case '/api/bodies': return response(request.postDataJSON().hashes.map(hash => {
+          if (state.takedowns.hashes.includes(hash)) return { code: 'taken_down' }
+          if (singles.has(hash)) return { code: 'fetch_single' }
+          const bytes = bodies.get(hash)
+          if (!bytes) throw new Error(`unknown body: ${hash}`)
+          return { data: bytes.toString('base64') }
+        }))
         case '/api/relay/status': return response({ error: 'not configured' }, 404)
       }
       if (url.pathname.endsWith('/key-activations')) return response({
@@ -100,6 +107,8 @@ export const test = base.extend({
       return contentHash
     }
     await use({ post, record, answer, chain, at: state.at, takedowns: () => state.takedowns,
+      // Exercise the anchored fallback when a test needs to hold just one body.
+      individual(hash) { singles.add(hash); return `**/api/content/${hash}*` },
       block(owner, member, present = true) {
         chain.blocklist ??= { registry: address('66'), list: 'blocked' }
         const list = { registry: chain.blocklist.registry, owner, list: keccak256(stringToBytes(chain.blocklist.list)) }

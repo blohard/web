@@ -153,16 +153,16 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
       await expect(card(page, paging ? 6 : 1)).toBeVisible()
 
       const release = deferred(), fail = deferred()
-      await page.route(`**/api/content/${posts[3].content_hash}*`, async route => {
+      await page.route(host.individual(posts[3].content_hash), async route => {
         await release.promise
         await route.fallback()
       })
-      await page.route(`**/api/content/${posts[1].content_hash}*`, async route => {
+      await page.route(host.individual(posts[1].content_hash), async route => {
         await fail.promise
         await route.fulfill({ status: 404 })
       })
       try {
-        const lastRead = page.waitForResponse(response => response.url().includes(posts[0].content_hash))
+        const lastRead = page.waitForResponse(response => response.request().postData()?.includes(posts[0].content_hash) || response.url().includes(posts[0].content_hash))
         if (paging) await page.getByRole('button', { name: '[ show more posts ]', exact: true }).click()
         else await page.reload()
         await lastRead
@@ -214,13 +214,13 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
       const [first, slow, later, last] = order
       const waits = [deferred(), deferred()]
       for (const [index, id] of [slow, later].entries()) {
-        await page.route(`**/api/content/${posts.get(id).content_hash}*`, async route => {
+        await page.route(host.individual(posts.get(id).content_hash), async route => {
           await waits[index].promise
           await route.fallback()
         })
       }
       try {
-        const lastRead = page.waitForResponse(r => r.url().includes(posts.get(last).content_hash))
+        const lastRead = page.waitForResponse(r => r.request().postData()?.includes(posts.get(last).content_hash) || r.url().includes(posts.get(last).content_hash))
         await page.goto(path)
         await lastRead
         await expect(card(page, first)).toBeVisible()
@@ -403,7 +403,7 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     host.post(2, 'The next post in the stream')
     host.post(3, `See this post\npost://84532/1?commit=${original.commitment}`)
     const started = deferred(), release = deferred()
-    await page.route(`**/api/content/${original.content_hash}*`, async route => {
+    await page.route(host.individual(original.content_hash), async route => {
       started.resolve(); await release.promise; await route.fallback()
     })
     try {
@@ -423,7 +423,7 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     host.post(1, 'Conversation')
     const reply = host.post(2, 'Slow reply body.\n'.repeat(5), { parent: 1 })
     const started = deferred(), release = deferred()
-    await page.route(`**/api/content/${reply.content_hash}*`, async route => {
+    await page.route(host.individual(reply.content_hash), async route => {
       started.resolve(); await release.promise; await route.fallback()
     })
     try {

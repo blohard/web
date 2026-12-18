@@ -336,6 +336,27 @@ read. A reply button can carry the indicator when it opens a branch. Paging
 keeps the button mounted while the request runs. Each press starts a fresh
 300 ms delay shared by the button and the first unfinished row.
 
+## Card requests
+
+The card readers batch cache misses for post bodies by hash and for key
+badges by chain, Board and market. The same scheduler in `shared/batch.ts`
+groups snapshots and key holdings. Each reader collects one turn of work
+with up to 50 entries per request and two requests in flight. Each snapshot
+ask stays together at one checkpoint. A quote discovered in a body can
+start another round. The request budget applies to each round separately.
+
+Body batches carry at most 512 KiB before base64 encoding. Ask again for
+deferred entries together. Singletons and records requiring attachment,
+peer or oversized reads use the anchored GET. Verify every body against
+its requested hash before display. A bad record cannot invalidate its
+neighbors. Failed batches never trigger a burst of single requests.
+Missing posts share a timer for their one automatic retry. Attachments and
+link previews keep their own loading, size and concurrency policies.
+
+A positive key badge stays cached until eviction. Inactivity is fresh for
+five minutes. A failed check leaves activation unknown and backs off for
+five seconds on new reads. The badge never decides whether a reply is allowed.
+
 ## Recent body and keyring reads
 
 Bodies and keyring reads each retain up to 512 completed answers, least recently
