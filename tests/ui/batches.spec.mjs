@@ -1,6 +1,6 @@
-import { test, expect, card } from './host.mjs'
+import { test, expect, card, routeNames } from './host.mjs'
 
-test('Everyone batches key badges and bodies on both first load and paging', async ({ page, host }) => {
+test('Everyone batches names, key badges and bodies on both first load and paging', async ({ page, host }) => {
   const market = host.chain.contract
   const posts = Array.from({ length: 40 }, (_, i) => host.post(i + 1, `text number ${i + 1}`, {
     who: '0x' + (100 + i).toString(16).padStart(40, '0'),
@@ -15,15 +15,12 @@ test('Everyone batches key badges and bodies on both first load and paging', asy
   })
   await page.route('**/keyring/activity?*', route => route.fulfill({ json: { market, checkpoint: host.at.checkpoint, items: [], next: null } }))
   await page.route('**/keyring/*/balances?*', route => route.fulfill({ status: 503, json: { error: 'syncing' } }))
-  await page.route('**/api/names/*', route => {
-    const address = new URL(route.request().url()).pathname.split('/').pop()
-    return route.fulfill({ json: { name: `person${byAuthor.get(address)}.eth`, source: 'ens', avatar: null } })
-  })
+  await routeNames(page, address => ({ name: `person${byAuthor.get(address)}.eth`, source: 'ens', avatar: null }))
   await page.route('**/key-activations', route => route.fulfill({ json: { market, checkpoint: host.at.checkpoint,
     active: route.request().postDataJSON().accounts.map(address => Number(byAuthor.get(address)) % 2 === 0) } }))
   page.on('request', request => {
     const path = new URL(request.url()).pathname
-    if (/^\/api\/(content|bodies)\b|\/(keyring\/.*balances|key-activations)$/.test(path)) calls.push(path)
+    if (/^\/api\/(content|bodies|names)\b|\/(keyring\/.*balances|key-activations)$/.test(path)) calls.push(path)
   })
   await page.goto('/')
   for (const total of [20, 40]) {
@@ -36,7 +33,7 @@ test('Everyone batches key badges and bodies on both first load and paging', asy
       await expect(row).toContainText(`person${post.id}.eth`)
       await expect(row.locator('.key-badge')).toHaveCount(Number(post.id) % 2 === 0 ? 1 : 0)
     }
-    expect(calls.sort()).toEqual(['/api/bodies', '/api/chains/84532/key-activations'])
+    expect(calls.sort()).toEqual(['/api/bodies', '/api/chains/84532/key-activations', '/api/names'])
     calls.length = 0
   }
 })

@@ -11,6 +11,22 @@ export const stranger = address('33')
 const avatarUrl = 'https://avatars.invalid/alice.png'
 const avatarPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64')
 
+function displayName(address) {
+  return { name: address === author ? 'alice.eth' : 'bob.eth', source: 'ens', avatar: address === author ? avatarUrl : null }
+}
+
+/** Override the same records for a single address and a whole batch. */
+export function routeNames(page, lookup) {
+  return page.route(/\/api\/names(?:\/0x[0-9a-f]{40})?$/, async route => {
+    const request = route.request()
+    const read = async address => await lookup(address) ?? displayName(address)
+    const json = request.method() === 'POST'
+      ? await Promise.all(request.postDataJSON().accounts.map(read))
+      : await read(new URL(request.url()).pathname.split('/').pop())
+    await route.fulfill({ json })
+  })
+}
+
 export const test = base.extend({
   host: async ({ page }, use) => {
     const chain = { id: 84532, name: 'Base Sepolia', contract: address('11'), public_rpc_url: null,
@@ -68,9 +84,8 @@ export const test = base.extend({
       if (url.pathname.endsWith('/key-activations')) return response({
         market: chain.contract, active: request.postDataJSON().accounts.map(() => false), checkpoint: state.at.checkpoint,
       })
-      if (url.pathname.startsWith('/api/names/')) return response({
-        name: url.pathname.endsWith(author) ? 'alice.eth' : 'bob.eth', source: 'ens',
-        avatar: url.pathname.endsWith(author) ? avatarUrl : null })
+      if (url.pathname === '/api/names') return response(request.postDataJSON().accounts.map(displayName))
+      if (url.pathname.startsWith('/api/names/')) return response(displayName(url.pathname.split('/').pop()))
       if (url.pathname.startsWith('/api/content/')) {
         const key = url.pathname.slice('/api/content/'.length)
         if (state.takedowns.hashes.includes(key)) return response({ error: 'this host has taken this content down', code: 'taken_down' }, 410)

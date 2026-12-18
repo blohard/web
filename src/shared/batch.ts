@@ -40,19 +40,21 @@ export function batch<Q, A>(send: (asks: Ask<Q, A>[]) => Promise<void>,
 /** Wake retries together so they enter the same batch. Leaving a card cancels its callback. */
 export function sharedTimer() {
   // Allow one rendering turn's callbacks to join without shortening the wait.
-  let group: { due: number; callbacks: Set<() => void> } | undefined
+  // Interleaved polling and backoff deadlines must not split one another.
+  const groups = new Set<{ due: number; callbacks: Set<() => void> }>()
   return (work: () => void, ms: number) => {
     const due = Date.now() + ms
-    if (!group || group.due < due || group.due > due + 100) {
-      const callbacks = new Set<() => void>()
-      group = { due: due + 100, callbacks }
-      setTimeout(() => {
-        if (group?.callbacks === callbacks) group = undefined
-        for (const callback of callbacks) callback()
-      }, ms + 100)
+    for (const group of groups) {
+      if (group.due < due || group.due > due + 100) continue
+      group.callbacks.add(work)
+      return () => { group.callbacks.delete(work) }
     }
-    const { callbacks } = group
-    callbacks.add(work)
-    return () => { callbacks.delete(work) }
+    const group = { due: due + 100, callbacks: new Set([work]) }
+    groups.add(group)
+    setTimeout(() => {
+      groups.delete(group)
+      for (const callback of group.callbacks) callback()
+    }, ms + 100)
+    return () => { group.callbacks.delete(work) }
   }
 }

@@ -1,6 +1,6 @@
 // Names are display hints. The host verifies and normalizes primary names;
 // the client checks the response shape before displaying them.
-import { Slots } from '../shared/slots'
+import { batch, sharedTimer } from '../shared/batch'
 import { sharedRead } from '../shared/shared-read'
 import { getAddress } from 'viem'
 import { avatars, isInlineAvatar, isInlineKey } from './avatars'
@@ -26,8 +26,10 @@ const TTL_NONE = 60 * 60_000
 const RETRY_AFTER_ERROR = 5 * 60_000
 /** Answers arriving within this wait are saved to browser storage together. */
 const SAVE_DELAY = 1_000
-/** Waits before each retry of a busy host (429 or 503), about 40 seconds in all: a cold cache fills in that time. */
+/** Waits for a busy host or transient network failure, about 40 seconds in all. */
 const RETRIES = [2000, 5000, 10_000, 20_000]
+type Answer = Omit<NameEntry, 'checkedAt'>
+type Waiting = { code: 'deferred' | 'pending' } | { code: 'visitor_read_limit'; retry_after: number }
 const PAUSED = Symbol('paused')
 /** A day only for a whole found name. */
 const ttl = (entry: NameEntry) => entry.error ? RETRY_AFTER_ERROR : entry.name && !entry.partial ? TTL_FOUND : TTL_NONE
@@ -95,7 +97,8 @@ function mergeNewest(into: Record<string, NameEntry>, from: Record<string, NameE
 class Names {
   entries = $state<Record<string, NameEntry>>(pruneNames(readJSON<Record<string, NameEntry>>(KEY, {})))
   private inflight = new Map<string, Promise<void>>()
-  private slots = new Slots(2)
+  private wake = sharedTimer()
+  private gettingOne = false
   private pausedUntil = 0
   /** Answers not yet saved, and the timer that saves them together. */
   private unsaved: Record<string, NameEntry> = {}
@@ -159,46 +162,78 @@ class Names {
     return sharedRead(this.inflight, k, () => this.fetch(k))
   }
 
-  private async read(address: string): Promise<Omit<NameEntry, 'checkedAt'>> {
-    for (;;) {
-      for (let wait = this.pausedUntil - Date.now(); wait > 0; wait = this.pausedUntil - Date.now()) {
-        await new Promise(resolve => setTimeout(resolve, wait))
-      }
-      const answer = await this.slots.run(async () => {
-        if (this.pausedUntil > Date.now()) return PAUSED
-        try {
-          return await requestPath<Omit<NameEntry, 'checkedAt'>>(`/api/names/${address.toLowerCase()}`)
-        } catch (error) {
-          // Publish the visitor-wide pause before queued requests take this slot.
-          // A 503 leaves other names free to use the host's warm cache.
-          if (error instanceof ApiError && error.status === 429) {
-            this.pausedUntil = Math.max(this.pausedUntil, Date.now() + Math.max(2000, Math.min(error.retryAfter ?? 0, 30_000)))
-          }
-          throw error
-        }
-      })
-      if (answer !== PAUSED) return answer
+  private grouped = batch<{ address: string; poll: boolean }, Answer | Waiting | typeof PAUSED>(async asks => {
+    if (this.pausedUntil > Date.now()) {
+      for (const ask of asks) ask.resolve(PAUSED)
+      return
     }
+    // Only one GET may wait for a lookup. Keep the other slot available
+    // for batches and polls, even when just one address remains.
+    const single = asks.length === 1 && !asks[0].input.poll && !this.gettingOne
+    try {
+      if (single) {
+        this.gettingOne = true
+        asks[0].resolve(await requestPath<Answer>(`/api/names/${asks[0].input.address}`))
+        return
+      }
+      const results = await requestPath<unknown>('/api/names', { accounts: asks.map(a => a.input.address) })
+      if (!Array.isArray(results) || results.length !== asks.length) throw new Error('incomplete name batch')
+      for (const [i, ask] of asks.entries()) {
+        const item = results[i]
+        if (item?.code === 'host_busy' || item?.code === 'name_unavailable') ask.reject(new ApiError(503, item.code))
+        else ask.resolve(item)
+      }
+    } catch (error) {
+      // Publish a visitor-wide HTTP pause before another batch takes this slot.
+      if (error instanceof ApiError && error.status === 429) {
+        this.pausedUntil = Math.max(this.pausedUntil, Date.now() + Math.max(2000, Math.min(error.retryAfter ?? 0, 30_000)))
+      }
+      throw error
+    } finally {
+      if (single) this.gettingOne = false
+    }
+  })
+
+  private wait(ms: number) {
+    return new Promise<void>(resolve => this.wake(resolve, ms))
+  }
+
+  private async read(address: string): Promise<Answer> {
+    const deadline = Date.now() + 60_000
+    let polls = 0, failures = 0
+    while (Date.now() < deadline) {
+      const pause = this.pausedUntil - Date.now()
+      if (pause > 0) {
+        await this.wait(pause)
+        continue
+      }
+      try {
+        const answer = await this.grouped({ address, poll: polls > 0 })
+        if (answer === PAUSED) continue
+        if (!answer || typeof answer !== 'object') throw new Error('invalid name result')
+        if (!('code' in answer)) return checkedName(answer)
+        // Waiting for an unfinished lookup consumes no retry and holds no HTTP slot.
+        polls++
+        if (answer.code === 'pending' || answer.code === 'deferred') {
+          // The shared timer adds a 100 ms collection window to each wait.
+          await this.wait(polls <= 6 ? 75 : polls <= 12 ? 300 : 900)
+        } else if (answer.code === 'visitor_read_limit' && Number.isInteger(answer.retry_after)) {
+          const wait = Math.max(2000, Math.min(answer.retry_after * 1000, 30_000))
+          await this.wait(wait)
+        } else throw new Error('invalid name result')
+      } catch (error) {
+        if (!(error instanceof ApiError) || ![0, 429, 500, 502, 503, 504].includes(error.status) || failures >= RETRIES.length) throw error
+        const wait = Math.max(RETRIES[failures++]!, Math.min(error.retryAfter ?? 0, 30_000))
+        await this.wait(wait)
+      }
+    }
+    throw new Error('name lookup timed out')
   }
 
   private async fetch(k: string) {
     let entry: NameEntry = { name: null, source: null, avatar: null, checkedAt: Date.now() }
     try {
-      const address = getAddress(k)
-      let answer: Omit<NameEntry, 'checkedAt'>
-      for (let attempt = 0; ; attempt++) {
-        try {
-          // Only the HTTP request owns a slot; backoff keeps its place in
-          // the bounded inflight map without blocking unrelated names.
-          answer = await this.read(address)
-          break
-        } catch (error) {
-          if (!(error instanceof ApiError) || ![429, 503].includes(error.status) || attempt >= RETRIES.length) throw error
-          // Never sooner than the host asks, and at most half a minute for any one wait.
-          await new Promise(resolve => setTimeout(resolve, Math.max(RETRIES[attempt]!, Math.min(error.retryAfter ?? 0, 30_000))))
-        }
-      }
-      const found = checkedName(answer)
+      const found = await this.read(getAddress(k).toLowerCase())
       if (found.avatar?.startsWith('data:')) found.avatar = avatars.storeInline(k, found.avatar)
       entry = { ...found, checkedAt: Date.now() }
     } catch {

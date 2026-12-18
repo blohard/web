@@ -1,6 +1,6 @@
 # Read costs
 
-Measure the actual app's feed, thread, gate, body and badge readers against a
+Measure the actual app's feed, thread, gate, body, badge and name readers against a
 disposable Anvil and a real host index. This is a manual measurement, not a
 browser suite or part of `npm test`. It adds no dependency and never uses the
 public site, funded keys or an existing store.
@@ -17,6 +17,7 @@ unexpected route fails too. They do not measure host RPC work or latency.
 |---|---|
 | First twenty feed rows, including card gates and counts | 1 feed |
 | First twenty distinct bodies and key badges on a cold tab | 1 bodies, 1 key-activations |
+| Twenty distinct names on a cold tab with a warm host | 1 names |
 | Feed refresh or quiet poll, at most fifty change entries | 1 changes |
 | Feed refresh with 51 new posts | 2 changes |
 | Cold thread with parent and twenty direct replies | 1 message, 1 replies |
@@ -39,7 +40,7 @@ gates already supplied by a page must add none.
 Run just the budget cases from `web/`:
 
 ```sh
-node --test scripts/request-costs.test.mjs
+node --test scripts/request-costs.test.mjs scripts/names.test.mjs
 node --test --test-name-pattern='notification request budget' src/features/notifications/tests/notifications.test.mjs
 ```
 
@@ -76,12 +77,17 @@ refreshing the view. There is no simulated RPC cache or alternate app reader.
 - Thread: the selected reply, its immediate parent and twenty direct replies,
   including the visible cards' gates and counts.
 
-Both views check every visible body and key badge. Each costs one batch on
-the cold tab and no requests on refresh. No Svelte components are rendered.
-Names, avatars, sponsorship, quotes,
-attachments and custom gates are outside this measurement. It measures data
-readiness, not when pixels appear. Following feeds, deletion-heavy history,
-chain advancement and contention need separate workloads.
+Both views check every visible body, key badge and name. Bodies and badges
+each cost one batch per tab. The host resolves ten ENS and ten Basename
+records using the loopback provider from the integration fixture. The first tab
+polls unresolved names in batches. The second gets all twenty from the host
+cache in one request. Neither tab should need name, body or badge reads on
+refresh. The report separates upstream name calls (`name_rpc`) from other
+RPC calls.
+
+This measures data readiness. Rendering, avatar downloads, sponsorship, quotes,
+attachments and custom gates are outside this measurement. Following feeds,
+deletion-heavy history, chain advancement and contention need separate workloads.
 
 ## Results
 
@@ -91,7 +97,7 @@ last counter includes any concurrent background follower polling. Unexpected
 application endpoints, upstream failures and incomplete counts fail the run.
 Vite startup, fixture creation and ingestion are outside the page timings.
 
-The [baseline](baseline.json), recorded before bodies and badges were measured, records the source revision and whether the tree
+The [baseline](baseline.json), recorded before bodies, badges and names were measured, records the source revision and whether the tree
 was modified. With 25 ms added per leg, the indexed implementation measured:
 
 | View | Requests | Data ready | Upstream during read |

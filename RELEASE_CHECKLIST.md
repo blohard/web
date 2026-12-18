@@ -54,11 +54,12 @@ gate getters against its Board, market and blocklist. It does not check their
 code, so deploy gates only from this repository's contracts.
 
 The check also sends empty batches to `POST /api/bodies` when the host serves
-content and `POST /api/chains/{chain}/key-activations` for each key market.
-Expect HTTP 400 with `invalid_body_count` and `invalid_account_count`
-respectively. These responses confirm the routes are present without reading
-content, requiring a synced key index or making chain calls. A missing or
-incompatible route stops publication.
+content, `POST /api/names` when names are enabled and
+`POST /api/chains/{chain}/key-activations` for each key market.
+Expect HTTP 400 with `invalid_body_count` for bodies and
+`invalid_account_count` for the other two. These responses confirm the routes
+are present without reading content, requiring a synced key index or making
+chain calls. A missing or incompatible route stops publication.
 
 ## Walkthrough
 

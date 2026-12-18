@@ -1,4 +1,4 @@
-import { test, expect, author, stranger, card, deferred } from './host.mjs'
+import { test, expect, author, stranger, card, deferred, routeNames } from './host.mjs'
 
 const tx = `0x${'44'.repeat(32)}`
 const purchase = block => ({ position: { block: String(block), log: 1 }, timestamp: 1_800_000_000 + block, transaction: tx,
@@ -58,9 +58,9 @@ test('a purchase keeps its height when long names arrive on a phone', async ({ p
   await configure(page, host, () => ({ items: [purchase(30)], next: null }))
   const release = deferred()
   const name = 'a-long-account-name.base.eth'
-  await page.route('**/api/names/*', async route => {
+  await routeNames(page, async () => {
     await release.promise
-    await route.fulfill({ json: { name, source: 'basenames', avatar: null } })
+    return { name, source: 'basenames', avatar: null }
   })
   try {
     await page.goto('/')

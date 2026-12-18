@@ -41,11 +41,15 @@ export async function checkHost(build, origin) {
     const reply = await fetch(new URL(path, origin), {
       ...options, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
+    if (reply.status === 429 || reply.status === 503) {
+      throw Error(`batch endpoint ${path} temporarily unavailable (HTTP ${reply.status}). Retry the deployment check.`)
+    }
     const result = await reply.json().catch(() => null)
     if (reply.status !== 400 || result?.code !== code) {
       throw Error(`incompatible batch endpoint ${path} (HTTP ${reply.status}). Upgrade the host before publishing the frontend.`)
     }
   }
+  if (status.gateway?.names) await probe('/api/names', { accounts: [] }, 'invalid_account_count')
   if (status.store !== null) await probe('/api/bodies', { hashes: [] }, 'invalid_body_count')
   for (const { chain } of status.keyrings ?? []) {
     await probe(`/api/chains/${chain}/key-activations`, { accounts: [] }, 'invalid_account_count')

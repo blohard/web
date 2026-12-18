@@ -1,4 +1,4 @@
-import { test, expect, author, stranger, card, deferred } from './host.mjs'
+import { test, expect, author, stranger, card, deferred, routeNames } from './host.mjs'
 import { frames, watchLayout, expectStable } from './layout-watch.mjs'
 
 async function wallet(page, { delayed = false, connected = true } = {}) {
@@ -292,9 +292,9 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     host.post(2, 'A word here to account://' + stranger + ' and you')
     const release = deferred()
     const name = 'a-long-account-name.base.eth'
-    await page.route('**/api/names/*', async route => {
+    await routeNames(page, async () => {
       await release.promise
-      await route.fulfill({ json: { name, source: 'basenames', avatar: null } })
+      return { name, source: 'basenames', avatar: null }
     })
     try {
       await page.goto('/')

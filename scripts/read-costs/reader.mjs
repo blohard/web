@@ -21,13 +21,15 @@ try {
   const chain = status.chains[0]
   const { host } = await load('lib/host.svelte.ts')
   host.status = status
+  const { names } = await load('lib/names.svelte.ts')
+  const expected = new Map(config.authors.map((a, i) => [a.toLowerCase(), i < 10 ? `e${i}.eth` : `b${i - 10}.base.eth`]))
   const { loadBody } = await load('lib/content.ts')
   const { keyBadges } = await load('features/keys/key-badges.ts')
   let calls, requests, bytes
   globalThis.fetch = async (url, init) => {
     const target = new URL(url, config.site)
-    if (target.origin !== config.site || (target.pathname !== '/api/bodies' && !target.pathname.startsWith(`/api/chains/${chain.id}/`))) throw new Error(`unexpected reader endpoint: ${target.pathname}`)
-    const name = target.pathname === '/api/bodies' ? 'bodies' : target.pathname.split('/')[4]
+    if (target.origin !== config.site || (!['/api/bodies', '/api/names'].includes(target.pathname) && !target.pathname.startsWith(`/api/chains/${chain.id}/`))) throw new Error(`unexpected reader endpoint: ${target.pathname}`)
+    const name = target.pathname.split('/')[4] ?? target.pathname.slice(5)
     calls[name] = (calls[name] ?? 0) + 1; requests++
     await sleep(config.latency)
     const response = await realFetch(target, init)
@@ -35,11 +37,13 @@ try {
     return new Response(body, { status: response.status, headers: response.headers })
   }
   async function card(msg) {
-    const [body, active, gate] = await Promise.all([
+    const [body, active, gate, name] = await Promise.all([
       loadBody(msg.contentHash, { chainId: chain.id, messageId: msg.id }),
       keyBadges.read(chain, status.keyrings[0].market, msg.author),
       gates.ensureMessage(chain, msg.id),
+      names.hint(msg.author),
     ])
+    if (name !== expected.get(msg.author.toLowerCase())) throw new Error(`wrong name for ${msg.author}: ${name}`)
     if (body.text !== `read-cost fixture ${msg.id}` || active !== false) throw new Error(`wrong body or badge on #${msg.id}`)
     if (gate === zeroAddress) await gates.ensureAuthor(chain, msg.author)
   }
@@ -73,6 +77,11 @@ try {
       if ((calls[kind] ?? 0) !== (phase === 'load' ? 1 : 0)) throw new Error(`unexpected ${kind} calls: ${JSON.stringify(calls)}`)
     }
     const upstream = await (await realFetch(`${config.counter}/end`)).json()
+    const cold = phase === 'load' && config.host === 'first-tab'
+    if (cold ? !(calls.names > 1 && upstream.calls.name_rpc > 0)
+      : (calls.names ?? 0) !== (phase === 'load' ? 1 : 0) || upstream.calls.name_rpc) {
+      throw new Error(`unexpected name reads: ${JSON.stringify({ calls, upstream })}`)
+    }
     if (upstream.errors !== 0) throw new Error(`upstream errors: ${JSON.stringify(upstream)}`)
     samples.push({ view: config.view, host: config.host, phase, visible,
       data_ms: Math.round(ready), settled_ms: Math.round(settled), http_requests: requests, response_bytes: bytes,

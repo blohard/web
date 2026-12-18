@@ -85,15 +85,22 @@ test('name ownership remains usable when the initial list-only lookup is unavail
   assert.equal(await sponsorship.require(mock.chain, author), true)
 })
 
-test('outages stay unknown, and a stored name hint is used when discovery fails', async () => {
-  // The name service is down: an earlier failure is asked about again, and fails again.
+test('outages stay unknown, and a stored name hint is used when discovery fails', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100_000_000 })
+  // The name service stays down through all retries of an earlier failed check.
   host.status = { gateway: { names: true } }
   const fetch = globalThis.fetch
   let lookups = 0
   globalThis.fetch = (input, init) => String(input).includes('/api/names/') ? (lookups++, Promise.resolve(response({ error: 'unavailable' }, 500))) : fetch(input, init)
   names.entries[author.toLowerCase()] = { name: null, source: null, avatar: null, checkedAt: Date.now(), error: true }
-  await assert.rejects(sponsorship.require(mock.chain, author), /look up your name/)
-  assert.equal(lookups, 1)
+  const failed = assert.rejects(sponsorship.require(mock.chain, author), /look up your name/)
+  await new Promise(setImmediate)
+  for (const wait of [2000, 5000, 10_000, 20_000]) {
+    t.mock.timers.tick(wait + 100)
+    await new Promise(setImmediate)
+  }
+  await failed
+  assert.equal(lookups, 5)
   assert.equal(sponsorship.lookup(mock.chain, author).eligible, null)
   setSponsorName(mock.chain.id, author, 'alice.eth')
   sponsorship.forget(mock.chain, author)
@@ -366,9 +373,10 @@ test('name queue exhaustion leaves sponsorship unknown and retryable, not inelig
   host.status = { gateway: { names: true } }
   const held = deferred(), otherFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {
-    if (!String(input).startsWith('/api/names/')) return otherFetch(input, init)
+    if (input !== '/api/names' && !String(input).startsWith('/api/names/')) return otherFetch(input, init)
     await held.promise
-    return response({ name: 'alice.eth', source: 'ens', avatar: null })
+    const entry = { name: 'alice.eth', source: 'ens', avatar: null }
+    return response(input === '/api/names' ? JSON.parse(init.body).accounts.map(() => entry) : entry)
   }
   const pending = Array.from({ length: 512 }, (_, i) => names.hint(`0x${(i + 1).toString(16).padStart(40, '0')}`))
   try {

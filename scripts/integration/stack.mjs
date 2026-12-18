@@ -17,10 +17,64 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const nameAbi = parseAbi([
   'function reverseWithGateways(bytes lookupAddress, uint256 coinType, string[] gateways) view returns (string primary, address resolver, address reverseResolver)',
   'function resolveWithGateways(bytes name, bytes data, string[] gateways) view returns (bytes result, address resolver)',
-  'function name(bytes32 node) view returns (string)',
+  'function nameForAddr(address addr) view returns (string)',
+  'function resolver(bytes32 node) view returns (address)',
   'function addr(bytes32 node) view returns (address)',
   'function text(bytes32 node, string key) view returns (string)',
 ])
+/** A loopback name provider for the integration, load and request-count fixtures. */
+export function nameUpstream() {
+  const named = { ens: new Map(), reverse: new Map(), forward: new Map() }
+  let namesDelay = 0, nameCalls = 0
+  return {
+    delayNames(ms) { namesDelay = ms },
+    /** Give these addresses an ENS name (`e<i>.eth`) or a Basename (`b<i>.base.eth`), each with an avatar. */
+    nameAddresses({ ens = [], base = [] }) {
+      ens.forEach((a, i) => named.ens.set(a.toLowerCase(), `e${i}.eth`))
+      base.forEach((a, i) => {
+        named.reverse.set(a.toLowerCase(), `b${i}.base.eth`)
+        named.forward.set(namehash(`b${i}.base.eth`), a)
+      })
+    },
+    get nameCalls() { return nameCalls },
+    serve(req, res) {
+      const chunks = []
+      req.on('data', (c) => chunks.push(c))
+      req.on('end', async () => {
+        nameCalls++
+        let body = {}
+        try { body = JSON.parse(Buffer.concat(chunks)) } catch { /* Answered as an empty call. */ }
+        if (namesDelay) await sleep(namesDelay)
+        const chainId = req.url === '/base' ? '0x2105' : '0x1'
+        const resolver = '0x0000000000000000000000000000000000000e25'
+        // The record the call asks for, or nothing: a revert, which the host reads as no name.
+        const record = (call) => {
+          if (call?.method !== 'eth_call') return undefined
+          let asked
+          try { asked = decodeFunctionData({ abi: nameAbi, data: call.params[0].data }) } catch { return undefined }
+          const [first] = asked.args, reply = (result) => encodeFunctionResult({ abi: nameAbi, functionName: asked.functionName, result })
+          const avatar = 'https://avatars.test/avatar.png'
+          switch (asked.functionName) {
+            case 'reverseWithGateways': { const found = named.ens.get(first.toLowerCase()); return found && reply([found, resolver, resolver]) }
+            case 'resolveWithGateways': return reply([encodeAbiParameters([{ type: 'string' }], [avatar]), resolver])
+            case 'nameForAddr': return reply(named.reverse.get(first.toLowerCase()) ?? '')
+            case 'resolver': return named.forward.has(first) && reply(resolver)
+            case 'addr': { const found = named.forward.get(first); return found && reply(found) }
+            case 'text': return reply(avatar)
+          }
+        }
+        const answer = (call) => {
+          if (call?.method === 'eth_chainId') return { jsonrpc: '2.0', id: call.id ?? null, result: chainId }
+          const result = record(call)
+          return result ? { jsonrpc: '2.0', id: call.id ?? null, result } : { jsonrpc: '2.0', id: call?.id ?? null, error: { code: 3, message: 'execution reverted' } }
+        }
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)))
+      })
+    },
+  }
+}
+
 export async function waitFor(read, label, timeout = 20_000) {
   const until = performance.now() + timeout
   do {
@@ -54,8 +108,8 @@ export async function withStack(run, { accountKeys = false, sponsors = 4, chainD
   const children = [], failures = []
   let hostProcess
   let proxy, dropRelayAnswer = false, dropped = false
-  let chainProxy, delayOf = () => 0, namesServer, namesDelay = 0, nameCalls = 0
-  const named = { ens: new Map(), reverse: new Map(), forward: new Map() }
+  let chainProxy, delayOf = () => 0, namesServer
+  const nameRpc = nameUpstream()
   async function port() {
     const server = createServer()
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -110,40 +164,7 @@ export async function withStack(run, { accountKeys = false, sponsors = 4, chainD
     }
     let namesConfig = ''
     if (names) {
-      namesServer = createServer((req, res) => {
-        const chunks = []
-        req.on('data', (c) => chunks.push(c))
-        req.on('end', async () => {
-          nameCalls++
-          let body = {}
-          try { body = JSON.parse(Buffer.concat(chunks)) } catch { /* Answered as an empty call. */ }
-          if (namesDelay) await sleep(namesDelay)
-          const chainId = req.url === '/base' ? '0x2105' : '0x1'
-          const resolver = '0x0000000000000000000000000000000000000e25'
-          // The record the call asks for, or nothing: a revert, which the host reads as no name.
-          const record = (call) => {
-            if (call?.method !== 'eth_call') return undefined
-            let asked
-            try { asked = decodeFunctionData({ abi: nameAbi, data: call.params[0].data }) } catch { return undefined }
-            const [first] = asked.args, reply = (result) => encodeFunctionResult({ abi: nameAbi, functionName: asked.functionName, result })
-            const avatar = 'https://avatars.test/avatar.png'
-            switch (asked.functionName) {
-              case 'reverseWithGateways': { const found = named.ens.get(first.toLowerCase()); return found && reply([found, resolver, resolver]) }
-              case 'resolveWithGateways': return reply([encodeAbiParameters([{ type: 'string' }], [avatar]), resolver])
-              case 'name': { const found = named.reverse.get(first); return found && reply(found) }
-              case 'addr': { const found = named.forward.get(first); return found && reply(found) }
-              case 'text': return reply(avatar)
-            }
-          }
-          const answer = (call) => {
-            if (call?.method === 'eth_chainId') return { jsonrpc: '2.0', id: call.id ?? null, result: chainId }
-            const result = record(call)
-            return result ? { jsonrpc: '2.0', id: call.id ?? null, result } : { jsonrpc: '2.0', id: call?.id ?? null, error: { code: 3, message: 'execution reverted' } }
-          }
-          res.setHeader('content-type', 'application/json')
-          res.end(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)))
-        })
-      })
+      namesServer = createServer(nameRpc.serve)
       const namesPort = await port()
       await new Promise((r) => namesServer.listen(namesPort, '127.0.0.1', r))
       namesConfig = `[gateway.names]\nethereum_upstream = "http://127.0.0.1:${namesPort}/eth"\nbase_upstream = "http://127.0.0.1:${namesPort}/base"\n`
@@ -229,16 +250,9 @@ contract = "${board.address}"
       get dropped() { return dropped },
       /** Milliseconds each service chain call waits, from its JSON-RPC call; needs `chainDelay`. */
       delayChain(delay) { delayOf = delay },
-      delayNames(ms) { namesDelay = ms },
-      /** Give these addresses an ENS name (`e<i>.eth`) or a Basename (`b<i>.base.eth`), each with an avatar. */
-      nameAddresses({ ens = [], base = [] }) {
-        ens.forEach((a, i) => named.ens.set(a.toLowerCase(), `e${i}.eth`))
-        base.forEach((a, i) => {
-          named.reverse.set(namehash(`${a.slice(2).toLowerCase()}.80002105.reverse`), `b${i}.base.eth`)
-          named.forward.set(namehash(`b${i}.base.eth`), a)
-        })
-      },
-      get nameCalls() { return nameCalls },
+      delayNames: nameRpc.delayNames,
+      nameAddresses: nameRpc.nameAddresses,
+      get nameCalls() { return nameRpc.nameCalls },
       async restartHost(beforeStart = async () => {}) {
         await stop(hostProcess, 'SIGKILL')
         await beforeStart()

@@ -60,12 +60,23 @@ not queue unrelated work or remember completed results. The notification dot
 and page share matching post and key inbox requests while retaining their
 own cursors and acknowledgment rules.
 
-Names and link previews each have two HTTP slots. Each waiting read takes
-the next available slot in its own pool. Name lookups share up to 512
-outstanding addresses. Retry waits keep their place in that limit and
-release their slot. A visitor's 429 pauses all name requests. A 503 leaves
-other names free to hit the host cache. A full queue reports a retryable
-failure to sponsorship and never establishes that a name is absent.
+Names and link previews each have two HTTP slots. Name lookups share up to
+512 outstanding addresses. At most one slot can wait on an individual GET
+for a lone initial read. Overlapping lookups and polls use `POST /api/names`
+with up to 50 addresses so a slow GET cannot block the queue. Cached
+answers can display immediately. Pending and deferred addresses poll together,
+even when only one remains. The interval starts at 175 ms, then rises to
+400 ms and one second. An individual visitor refusal delays that address
+for the requested wait. Polling stops after a minute.
+
+An HTTP 429 pauses all name requests. Network errors, HTTP 500, 502, 503
+and 504 responses and temporary failures for individual names leave other
+names free to hit the host cache. These failures retry after 2, 5, 10 and
+20 seconds. A longer Retry-After can extend each wait to 30 seconds. The
+shared timer adds up to 100 ms to group retries. Waiting releases the HTTP
+slot and keeps the address in the queue. Malformed answers fail immediately.
+A full queue, a failed read or a timeout leaves sponsorship retryable and
+never establishes that a name is absent.
 
 Full pages discover installed browser wallets with EIP-6963 and offer each by
 name. Selection uses that exact provider, not whichever wallet last overwrote

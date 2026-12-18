@@ -333,6 +333,8 @@ post://${app.chain.id}/${rootId}?commit=${rootRecord.commitment}`)
     assert.equal(await hasMembers(app.chain, { ...list, owner: author.address }), false, 'an empty owner list is distinguished without walking members')
     assert.equal(await contains(app.chain, list, author.address), true)
     const absent = await app.api.requestPath(`/api/names/${author.address.toLowerCase()}`)
+    const batchNames = await app.api.requestPath('/api/names', { accounts: [author.address, author.address] })
+    assert.deepEqual(batchNames, [absent, absent])
     assert.equal(absent.name, null, 'a host without a name chain answers an absent name')
     const { resolveRecipient } = await app.load('features/keys/recipient.ts')
     await assert.rejects(resolveRecipient('alice.eth'), e => e.status === 503 && e.code === 'name_unavailable')
@@ -491,7 +493,7 @@ post://${app.chain.id}/${rootId}?commit=${rootRecord.commitment}`)
       .replace(/^\/api\/names\/resolve\/[^/]+$/, '/api/names/resolve/{name}')
       .replace(/\/0x[0-9a-fA-F]+$/, '/{hex}')
       .replace(/\/\d+$/, '/{id}')))
-    const documented = ['/api/status', '/api/host-policy', '/api/bot-declaration', '/api/host-policy/takedowns', '/api/host-policy/takedowns/read', '/api/publish', '/api/content/{hex}', '/api/bodies', '/api/names/{hex}', '/api/names/resolve/{name}', '/api/relay/status', '/api/relay/{chain}/eligibility/{hex}', '/api/relay/{chain}/post',
+    const documented = ['/api/status', '/api/host-policy', '/api/bot-declaration', '/api/host-policy/takedowns', '/api/host-policy/takedowns/read', '/api/publish', '/api/content/{hex}', '/api/bodies', '/api/names', '/api/names/{hex}', '/api/names/resolve/{name}', '/api/relay/status', '/api/relay/{chain}/eligibility/{hex}', '/api/relay/{chain}/post',
       ...['message/{id}', 'feed', 'replies', 'notifications', 'references', 'state', 'list', 'lookup', 'changes', 'admission', 'post-estimate', 'transaction/{hex}'].map((r) => `/api/chains/{chain}/${r}`)]
     assert.deepEqual(documented.filter((r) => !seen.has(r)), [], 'every client route was answered by the real services')
     assert.deepEqual([...seen].filter((r) => !documented.includes(r)), [], 'no undocumented route was used')

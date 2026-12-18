@@ -51,3 +51,16 @@ test('requests arriving while all slots are busy fill the waiting batch across t
   assert.deepEqual(await Promise.all(pending), [1, 28, 22, 30, 20])
   assert.deepEqual(seen, [[1], [28, 22], [30, 20]])
 })
+
+test('a slower retry interleaved with short polls does not split the next batch', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const later = sharedTimer(), calls = []
+  later(() => calls.push(1), 75)
+  later(() => calls.push(2), 2000)
+  t.mock.timers.tick(20)
+  later(() => calls.push(3), 75)
+  t.mock.timers.tick(155)
+  assert.deepEqual(calls, [1, 3])
+  t.mock.timers.tick(2000)
+  assert.deepEqual(calls, [1, 3, 2])
+})

@@ -42,6 +42,7 @@ test('both chains verify independently even with the same market address', () =>
 
 const origin = 'https://host.example'
 const bodies = '/api/bodies'
+const names = '/api/names'
 const activations = '/api/chains/84532/key-activations'
 
 function mockHost(t, advertised, override = {}) {
@@ -62,10 +63,10 @@ test('publication checks body reads and every enabled key market', async t => {
   const s = status()
   s.keyrings.push({ chain: 8453, market: a })
   s.chains.push({ ...s.chains[0], id: 8453 })
-  const calls = mockHost(t, { ...s, store: {} })
+  const calls = mockHost(t, { ...s, store: {}, gateway: { names: true } })
   await checkHost(build, origin)
   assert.deepEqual(calls, [
-    [bodies, { hashes: [] }], [activations, { accounts: [] }],
+    [names, { accounts: [] }], [bodies, { hashes: [] }], [activations, { accounts: [] }],
     ['/api/chains/8453/key-activations', { accounts: [] }],
   ])
 })
@@ -82,10 +83,10 @@ test('publication skips only the roles the host does not serve', async t => {
   assert.deepEqual(calls, [[bodies, { hashes: [] }]])
 })
 
-for (const path of [bodies, activations]) {
+for (const path of [bodies, activations, names]) {
   test(`publication requires the batch handler at ${path}`, async t => {
     const override = {}
-    mockHost(t, { ...status(), store: {} }, override)
+    mockHost(t, { ...status(), store: {}, gateway: { names: true } }, override)
     for (const response of [
       new Response(null, { status: 404 }),
       new Response('<html>app shell</html>'),
@@ -93,6 +94,10 @@ for (const path of [bodies, activations]) {
     ]) {
       override[path] = response
       await assert.rejects(checkHost(build, origin), error => error.message.includes(path))
+    }
+    for (const status of [429, 503]) {
+      override[path] = new Response(null, { status })
+      await assert.rejects(checkHost(build, origin), /temporarily unavailable/)
     }
   })
 }

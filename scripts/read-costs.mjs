@@ -11,6 +11,7 @@ import { createPublicClient, createWalletClient, decodeFunctionData, http, kecca
 import { mnemonicToAccount } from 'viem/accounts'
 import { artifactPath } from './contract-artifacts.mjs'
 import { serviceBinaries } from './services.mjs'
+import { nameUpstream } from './integration/stack.mjs'
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, latency: { type: 'string', default: '25' } } })
 const latency = Number(values.latency)
@@ -101,12 +102,20 @@ try {
 
   // Count at the node boundary. Host log source labels are not suitable:
   // their shared counter can move for an unrelated concurrent request.
+  const names = nameUpstream()
+  const authors = accounts.map(a => a.address)
+  names.nameAddresses({ ens: authors.slice(0, 10), base: authors.slice(10) })
+  names.delayNames(latency)
   let calls = {}, errors = 0
   proxy = createServer(async (req, res) => {
     try {
       res.setHeader('content-type', 'application/json')
       if (req.url === '/begin') { calls = {}; errors = 0; res.end('{}'); return }
       if (req.url === '/end') { res.end(JSON.stringify({ calls, errors })); return }
+      if (req.url === '/eth' || req.url === '/base') {
+        calls.name_rpc = (calls.name_rpc ?? 0) + 1
+        return names.serve(req, res)
+      }
       const chunks = []
       for await (const chunk of req) chunks.push(chunk)
       const body = Buffer.concat(chunks).toString(), parsed = JSON.parse(body)
@@ -140,6 +149,9 @@ market = "${market.address}"
 start_block = ${market.block}
 [store]
 [gateway]
+[gateway.names]
+ethereum_upstream = "${counter}/eth"
+base_upstream = "${counter}/base"
 `)
   const samples = []
   for (const view of ['home', 'thread']) {
@@ -171,7 +183,7 @@ start_block = ${market.block}
     }
     for (const warmth of ['first-tab', 'second-tab']) {
       const result = `${dir}/${view}-${warmth}.json`, config = `${result}.config`
-      await writeFile(config, JSON.stringify({ site, counter, latency, view, host: warmth, thread: String(thread), result }))
+      await writeFile(config, JSON.stringify({ site, counter, latency, authors, view, host: warmth, thread: String(thread), result }))
       const worker = start(process.execPath, ['scripts/read-costs/reader.mjs', config])
       const timer = setTimeout(() => worker.kill('SIGTERM'), 120000)
       const ended = await worker.finished
@@ -185,7 +197,7 @@ start_block = ${market.block}
     revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: web, encoding: 'utf8' }).trim(),
     uncommitted_changes: execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: web, encoding: 'utf8' }).length > 0,
     fixture: { roots: 20, authors: 20, replies: 21, thread: String(thread), head: String(head), confirmations: 2 },
-    scope: 'Actual app readers and visible-card gates, bodies and badges against a fully ingested index. No DOM, names, avatars, sponsor list, quotes or custom gates. Fixed chain. Upstream counts include the background follower. Ingestion timed separately. Debug host binary.', samples }
+    scope: 'Actual app readers and visible-card gates, bodies, badges and names against a fully ingested index. Ten ENS and ten Basename records from a local RPC fixture. No DOM, avatar downloads, sponsor list, quotes or custom gates. Fixed chain. Upstream counts include the background follower. Ingestion timed separately. Debug host binary.', samples }
   await mkdir(dirname(out), { recursive: true })
   await writeFile(out, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' })
   console.table(samples.map((s) => ({ view: s.view, host: s.host, phase: s.phase, data_ms: s.data_ms, settled_ms: s.settled_ms,
