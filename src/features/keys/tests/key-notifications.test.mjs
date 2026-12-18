@@ -34,6 +34,16 @@ test('trade responses validate creator, market, bounds, ordering and cursor', as
   }
 })
 
+test('concurrent trade reads share a page but keep one-item checks and later reads separate', async () => {
+  let calls = 0
+  globalThis.fetch = async () => { calls++; return Response.json(response()) }
+  const read = (limit = 100) => readKeyNotifications(mock.chain, market, creator, null, limit)
+  await Promise.all([read(), read(), read(1)])
+  assert.equal(calls, 2)
+  await read()
+  assert.equal(calls, 3)
+})
+
 test('paging holds its head until refresh and failed reads preserve the last result', async () => {
   let latest = 100, fail = false, calls = 0
   globalThis.fetch = async input => {

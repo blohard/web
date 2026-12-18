@@ -316,7 +316,7 @@ test('a deleted unselected parent separates followed cards into their own rows',
   assert.equal(page.rows[0].cards[0].gap, false, 'the row header names the immediate parent')
 })
 
-test('cold sibling context walks share one host ancestor request, while held parents need none', async () => {
+test('siblings request only their missing parent and share its reply count', async () => {
   const followed = address('99'), stranger = address('88')
   const posts = [feedPost(1, 0, followed), feedPost(2, 1, stranger), feedPost(3, 2, stranger),
     feedPost(4, 3, followed), feedPost(5, 3, followed), feedPost(6, 3, followed), feedPost(7, 1, followed)]
@@ -327,53 +327,96 @@ test('cold sibling context walks share one host ancestor request, while held par
   assert.equal(page.rows.length, 2, 'context never bridges its followed replies to the ancestor')
   assert.equal(page.rows[1].root.id, 3n)
   assert.equal(page.rows[0].root.id, 1n)
-  assert.ok((ledger.message(mock.chain, 2n) !== undefined) && (ledger.message(mock.chain, 3n) !== undefined), 'both unselected replies are context')
-  assert.deepEqual(mock.calls.filter((c) => c.method === 'message').map((c) => new URL(c.url, 'https://client.invalid').pathname), [`/api/chains/${mock.chain.id}/message/3`])
-  assert.equal(mock.calls.filter((c) => c.method === 'getMessage').length, 0, 'the ancestor request warmed the record cache for counts too')
+  assert.equal(ledger.message(mock.chain, 2n), undefined, 'the grandparent is outside the selection')
+  assert.notEqual(ledger.message(mock.chain, 3n), undefined)
+  assert.equal(page.counts.get(3n), 3)
+  assert.deepEqual(mock.calls.filter(c => c.method === 'state').map(c => c.ids), [['3']])
   mock.calls = []
   await counted(loadFeed(mock.chain, filter))
-  assert.equal(mock.calls.filter((c) => c.method === 'message').length, 0, 'refresh uses the shared records')
+  assert.ok(!mock.calls.some(c => c.method === 'message' || c.method === 'state'), 'refresh uses shared records and retained counts')
 })
 
-test('host context keeps the five-hop limit without grouping through omitted ancestors', async () => {
+test('profile Replies retains a five-hop path in one ancestor read', async () => {
   const followed = address('99'), stranger = address('88')
   const posts = Array.from({ length: 9 }, (_, i) => feedPost(i + 1, i, i === 8 ? followed : stranger))
   feedHistory(posts)
-  for (const p of posts) record(p.id, p.author, p.parentId)
-  const page = await counted(loadFeed(mock.chain, { kind: 'following', includeRepliesToViewer: false, authors: [followed] }))
+  const page = await counted(loadFeed(mock.chain, { kind: 'author-replies', address: followed }))
   assert.equal(page.rows.length, 1)
-  assert.equal(page.rows[0].root.id, 8n, 'the immediate parent supplies the label')
-  assert.equal(page.rows[0].root.omitted, false)
-  assert.deepEqual(mock.calls.filter((c) => c.method === 'message' && c.url.includes('ancestors=4')).map((c) => new URL(c.url, 'https://client.invalid').pathname), [`/api/chains/${mock.chain.id}/message/8`])
-  assert.ok(!(ledger.message(mock.chain, 1n) !== undefined) && !(ledger.message(mock.chain, 2n) !== undefined), 'the walk never reaches the older ancestors')
+  assert.equal(page.rows[0].root.id, 4n)
+  assert.deepEqual(ids(page.rows[0].cards.map(c => c.post)), [5, 6, 7, 8, 9])
+  assert.deepEqual(mock.calls.filter(c => c.method === 'message').map(c => c.url), [`/api/chains/${mock.chain.id}/message/8?ancestors=4`])
+  assert.equal(ledger.message(mock.chain, 3n), undefined)
 })
 
-test('a failed ancestor request keeps cached and independent context, and the next refresh retries it', async () => {
+test('a failed profile ancestor request keeps cached and independent context, and the next refresh retries it', async () => {
   const followed = address('99'), stranger = address('88')
   const posts = [feedPost(1, 0, stranger), feedPost(2, 1, stranger), feedPost(3, 2, stranger),
     feedPost(4, 3, stranger), feedPost(5, 4, followed), feedPost(6, 0, followed),
     feedPost(7, 6, stranger), feedPost(8, 7, followed)]
   feedHistory(posts)
-  for (const p of posts) record(p.id, p.author, p.parentId)
   await getMessage(mock.chain, 4n)
   mock.failRead = (url) => url.includes('/message/3?') // the suffix after cached #4 fails
   mock.calls = []
-  const filter = { kind: 'following', includeRepliesToViewer: false, authors: [followed] }
+  const filter = { kind: 'author-replies', address: followed }
   const page = await counted(loadFeed(mock.chain, filter))
   assert.equal(page.rows.length, 2, 'a context failure never rejects the feed')
-  assert.ok((ledger.message(mock.chain, 4n) !== undefined), 'the failed walk keeps what it already yielded')
-  assert.ok((ledger.message(mock.chain, 7n) !== undefined), 'the independent walk still adds its context')
+  assert.notEqual(ledger.message(mock.chain, 4n), undefined, 'the failed walk keeps what it already yielded')
+  assert.notEqual(ledger.message(mock.chain, 7n), undefined, 'the independent walk still adds its context')
   assert.deepEqual(mock.calls.filter((c) => c.method === 'message' && c.url.includes('ancestors=')).map((c) => new URL(c.url, 'https://client.invalid').pathname.split('/').at(-1)).sort(), ['3', '7'])
-  assert.ok(!mock.calls.some((c) => c.method === 'getMessage' && c.args[0] === 2n), 'no single-read fallback after the ancestor request fails')
+  assert.equal(ledger.message(mock.chain, 2n), undefined, 'no single-read fallback after the ancestor request fails')
 
   mock.failRead = null
   mock.calls = []
   const again = await counted(loadFeed(mock.chain, filter))
   assert.ok((ledger.message(mock.chain, 2n) !== undefined) && (ledger.message(mock.chain, 3n) !== undefined), 'the next refresh fills the missing context')
   assert.equal(mock.calls.filter((c) => c.method === 'message').length, 1, 'only the failed walk asks again')
-  assert.deepEqual(again.rows.map((r) => Number(r.root.id)).sort(), [4, 6])
+  assert.deepEqual(again.rows.map((r) => Number(r.root.id)).sort(), [1, 6])
 })
 
+
+test('missing and cached parents do not discard other context or prevent retry', async () => {
+  const followed = address('99'), stranger = address('88')
+  feedHistory([feedPost(1, 0, stranger), ...[2, 3, 4].map(id => feedPost(id, 1, stranger)),
+    ...[5, 6, 7].map(id => feedPost(id, id - 3, followed))])
+  await getMessage(mock.chain, 2n)
+  const fetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    const res = await fetch(url, init)
+    if (!String(url).endsWith('/state')) return res
+    const answer = await res.json()
+    return response({ ...answer, items: answer.items.map(r => r?.id === '3' ? null : r) })
+  }
+  mock.calls = []
+  const filter = { kind: 'following', includeRepliesToViewer: false, authors: [followed] }
+  const page = await counted(loadFeed(mock.chain, filter))
+  assert.deepEqual(page.rows.map(row => row.root.id), [4n, 3n, 2n])
+  assert.deepEqual(page.rows.map(row => row.root.post?.id), [4n, undefined, 2n])
+  assert.equal(page.counts.get(4n), 1)
+  assert.equal(page.counts.get(2n), 1, 'cached identity still needs a current count')
+  assert.ok(!page.counts.has(3n))
+  assert.deepEqual(mock.calls.filter(c => c.method === 'state')[0].ids, ['4', '3'])
+  globalThis.fetch = fetch
+  mock.calls = []
+  const again = await counted(loadFeed(mock.chain, filter))
+  assert.deepEqual(again.rows.map(row => row.root.post?.id), [4n, 3n, 2n])
+  assert.equal(again.counts.get(3n), 1)
+  assert.deepEqual(mock.calls.filter(c => c.method === 'state').map(c => c.ids), [['3']])
+})
+
+test('a failed parent batch leaves the replies readable and retries on refresh', async () => {
+  const followed = address('99'), stranger = address('88')
+  feedHistory([feedPost(1, 0, stranger), feedPost(2, 1, stranger), feedPost(3, 2, followed)])
+  mock.failRead = url => url.endsWith('/state')
+  const filter = { kind: 'following', includeRepliesToViewer: false, authors: [followed] }
+  const page = await counted(loadFeed(mock.chain, filter))
+  assert.equal(page.rows[0].root.id, 2n)
+  assert.equal(page.rows[0].root.post, undefined)
+  assert.equal(page.rows[0].cards[0].post.id, 3n)
+  mock.failRead = null
+  const retry = await counted(loadFeed(mock.chain, filter))
+  assert.equal(retry.rows[0].root.post.id, 2n)
+  assert.equal(retry.counts.get(2n), 1)
+})
 
 test('stream state belongs to a Board deployment, not only its chain number', async () => {
   const filter = { kind: 'timeline' }

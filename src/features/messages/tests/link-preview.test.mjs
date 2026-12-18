@@ -297,6 +297,22 @@ test('a card previews a link only when its host offers previews, under the host\
   assert.equal(hostPreviewLink(`${image(1)} https://example.org/a`), null, 'one picture fills a one-preview host')
 })
 
+test('a slow preview leaves the other slot free for all later links', async t => {
+  const savedFetch = globalThis.fetch, slow = deferred(), previews = new LinkPreviews()
+  t.after(() => { globalThis.fetch = savedFetch })
+  let calls = 0
+  globalThis.fetch = async () => {
+    if (++calls === 1) await slow.promise
+    return Response.json({ preview: answer })
+  }
+  const reads = [1, 2, 3].map(id => previews.read(link(`https://example.org/${id}`), post))
+  await new Promise(setImmediate)
+  const started = calls
+  slow.resolve()
+  await Promise.all(reads)
+  assert.equal(started, 3)
+})
+
 test('a visitor-limit refusal pauses that endpoint for its Retry-After, and the refused and waiting reads then ask', async t => {
   const savedFetch = globalThis.fetch, savedNow = Date.now
   t.after(() => { globalThis.fetch = savedFetch; Date.now = savedNow })

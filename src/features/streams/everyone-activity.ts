@@ -1,7 +1,7 @@
 import { newerPosition } from '../keys/key-position'
 import type { Page } from './feed'
 import type { ConversationRowData } from './conversation'
-import { KeyActivityFeed, keyActivityId, type KeyActivity } from '../keys/key-activity'
+import { KeyActivityFeed, readKeyActivity, keyActivityId, type KeyActivity } from '../keys/key-activity'
 import type { Address } from 'viem'
 import type { ChainInfo } from '../../lib/types'
 import { SerialQueue } from '../../shared/serial-queue'
@@ -26,9 +26,13 @@ export class EveryoneActivity {
     // Attach a rejection handler now, even while an earlier key read owns the queue.
     void read.catch(() => {})
     return this.queue.run(async () => {
+      // The first request has a fixed size. Later pages need the post limit.
+      // If posts fail, discard this read without changing the key cursor.
+      const first = this.keys.revision === 0 ? readKeyActivity(this.keys.chain, this.keys.market) : undefined
+      void first?.catch(() => {})
       const page = await read
       let complete = false, keyError = false
-      try { complete = (await this.keys.load(page.limit, refresh || this.retry)).complete; this.retry = false }
+      try { complete = (await this.keys.load(page.limit, refresh || this.retry, first)).complete; this.retry = false }
       catch { keyError = true; this.retry = true }
       const postEntries = postActivity(page).entries
       const posts = postEntries.map(row => ({ key: row.key, ...position(row) }))

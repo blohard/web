@@ -1,6 +1,6 @@
 // Names are display hints. The host verifies and normalizes primary names;
 // the client checks the response shape before displaying them.
-import { SerialQueue } from '../shared/serial-queue'
+import { Slots } from '../shared/slots'
 import { sharedRead } from '../shared/shared-read'
 import { getAddress } from 'viem'
 import { avatars, isInlineAvatar, isInlineKey } from './avatars'
@@ -95,8 +95,7 @@ function mergeNewest(into: Record<string, NameEntry>, from: Record<string, NameE
 class Names {
   entries = $state<Record<string, NameEntry>>(pruneNames(readJSON<Record<string, NameEntry>>(KEY, {})))
   private inflight = new Map<string, Promise<void>>()
-  private lanes = [new SerialQueue(), new SerialQueue()]
-  private nextLane = 0
+  private slots = new Slots(2)
   private pausedUntil = 0
   /** Answers not yet saved, and the timer that saves them together. */
   private unsaved: Record<string, NameEntry> = {}
@@ -165,12 +164,12 @@ class Names {
       for (let wait = this.pausedUntil - Date.now(); wait > 0; wait = this.pausedUntil - Date.now()) {
         await new Promise(resolve => setTimeout(resolve, wait))
       }
-      const answer = await this.lanes[this.nextLane++ % 2]!.run(async () => {
+      const answer = await this.slots.run(async () => {
         if (this.pausedUntil > Date.now()) return PAUSED
         try {
           return await requestPath<Omit<NameEntry, 'checkedAt'>>(`/api/names/${address.toLowerCase()}`)
         } catch (error) {
-          // Publish the visitor-wide pause before queued requests take this lane.
+          // Publish the visitor-wide pause before queued requests take this slot.
           // A 503 leaves other names free to use the host's warm cache.
           if (error instanceof ApiError && error.status === 429) {
             this.pausedUntil = Math.max(this.pausedUntil, Date.now() + Math.max(2000, Math.min(error.retryAfter ?? 0, 30_000)))
@@ -189,7 +188,7 @@ class Names {
       let answer: Omit<NameEntry, 'checkedAt'>
       for (let attempt = 0; ; attempt++) {
         try {
-          // Only the HTTP request owns a lane; backoff keeps its place in
+          // Only the HTTP request owns a slot; backoff keeps its place in
           // the bounded inflight map without blocking unrelated names.
           answer = await this.read(address)
           break

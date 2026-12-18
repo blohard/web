@@ -12,6 +12,7 @@ import { muted } from '../../lib/muted.svelte'
 import { newestIn, newestNotification } from './notifications'
 import { sharedRead } from '../../shared/shared-read'
 import { readJSON, writeJSON } from '../../lib/storage'
+import { later, type Schedule } from '../../shared/schedule'
 import type { ChainInfo, Status } from '../../lib/types'
 
 const PREFIX = 'blohard.notifications-seen.'
@@ -20,11 +21,6 @@ const validTime = (time: unknown): time is number =>
   typeof time === 'number' && Number.isSafeInteger(time) && time >= -1 && time <= 0xffff_ffff
 
 type Discovery = { at: api.At | null; wanted: number; confirmed: number; needsCheck: boolean; version: number }
-type Schedule = (work: () => void, ms: number) => () => void
-const later: Schedule = (work, ms) => {
-  const timer = setTimeout(work, ms)
-  return () => clearTimeout(timer)
-}
 /** Waits before asking again after a failed load check. */
 const RECHECKS = [30_000, 60_000, 120_000]
 

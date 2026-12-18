@@ -10,6 +10,7 @@ import { gates } from '../../lib/gates.svelte'
 import { sameAddress } from '../../lib/format'
 import { rememberMessages } from '../../lib/messages'
 import { muted } from '../../lib/muted.svelte'
+import { sharedRead } from '../../shared/shared-read'
 import { SerialQueue } from '../../shared/serial-queue'
 import type { ChainInfo } from '../../lib/types'
 
@@ -74,11 +75,20 @@ function newestShown(chain: ChainInfo, me: Address, rows: api.WireNotification[]
   return newest
 }
 
+// The dot and the page often open together. Share the wire answer only,
+// leaving each reader's checkpoint and acknowledgment independent.
+const pages = new Map<string, ReturnType<typeof api.notifications>>()
+function readPage(chain: ChainInfo, me: Address, cursor: api.Cursor | null) {
+  const exclude = readerBlocklist(chain, me)
+  const key = JSON.stringify([chain.id, chain.contract, me, cursor, exclude])
+  return sharedRead(pages, key, () => api.notifications(chain, me, cursor, 20, exclude))
+}
+
 /** Find the first visible notification with the same bounded paging budget as the page. */
 export async function newestNotification(chain: ChainInfo, me: Address): Promise<{ timestamp: number | null; at: api.At }> {
   let cursor: api.Cursor | null = null, head: api.At | undefined
   for (let n = 0; n < 8; n++) {
-    const page = await api.notifications(chain, me, cursor, 20, readerBlocklist(chain, me))
+    const page = await readPage(chain, me, cursor)
     if (page.items.length > 20 || (head && page.at.generation !== head.generation)) throw new api.ApiError(409, 'reset_required')
     if (page.next && cursor && api.integer(page.next.before) >= api.integer(cursor.before)) throw new Error('host notification cursor made no progress')
     head ??= page.at
@@ -110,7 +120,7 @@ async function refresh(chain: ChainInfo, me: Address, v: View) {
 }
 async function older(chain: ChainInfo, me: Address, v: View, limit: number) {
   for (let n = 0; n < 8 && !v.complete && visible(v, me).length < limit; n++) {
-    const page = await api.notifications(chain, me, v.cursor, 20, readerBlocklist(chain, me))
+    const page = await readPage(chain, me, v.cursor)
     if (page.items.length > 20 || (v.at && page.at.generation !== v.at.generation)) throw new api.ApiError(409, 'reset_required')
     if (page.next && v.cursor && api.integer(page.next.before) >= api.integer(v.cursor.before)) throw new Error('host notification cursor made no progress')
     remember(chain, me, v, page.at, page.items)

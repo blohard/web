@@ -12,7 +12,8 @@ import type { Quote } from './reference-syntax'
 
 const MAX_RECORDS = 10_000
 const records = new Map<string, MessageRecord>()
-const reads = new Map<string, Promise<MessageRecord>>()
+type MessageRead = { record: MessageRecord; replies?: number }
+const reads = new Map<string, Promise<MessageRead>>()
 const walks = new Map<string, Promise<MessageRecord[]>>()
 const generations = new Map<string, Hex>()
 const chainKey = (chain: ChainInfo) => `${chain.id}:${chain.contract.toLowerCase()}`
@@ -113,7 +114,7 @@ function cachedRecord(key: string): MessageRecord | undefined {
  * One record through the shared snapshot, so the cards that ask in one turn
  * (a page of notifications, a profile's missing parents) share a request.
  */
-async function readRecord(chain: ChainInfo, id: bigint): Promise<RecordImage> {
+async function readRecord(chain: ChainInfo, id: bigint): Promise<MessageRead> {
   // As in readMessage, only an answer started before the gate baseline can be behind it.
   for (let attempt = 0; attempt < 2; attempt++) {
     const answer = await snapshots(chain, [id])
@@ -121,22 +122,24 @@ async function readRecord(chain: ChainInfo, id: bigint): Promise<RecordImage> {
     if (answer.items.length !== 1 || !found) throw new ApiError(404, 'message_not_found')
     const r = record(found)
     if (r.id !== id) throw new Error('host returned the wrong message')
-    if (storeMessages(chain, answer.at, [r])) return r
+    if (storeMessages(chain, answer.at, [r])) return { record: immutableRecord(r), replies: r.replies }
   }
   throw new Error('the host snapshot is behind this view')
 }
 
-/** Immutable fields are reused while cached. Failed or evicted reads can be asked for again. */
-export function getMessage(chain: ChainInfo, id: bigint, pin?: Hex): Promise<MessageRecord> {
+/** Only a fresh snapshot supplies a count. The shared cache holds immutable fields alone. */
+export function getMessageWithCount(chain: ChainInfo, id: bigint): Promise<MessageRead> {
   sync(chain)
   const key = keyOf(chain, id)
   const known = cachedRecord(key)
-  const pending = known ? Promise.resolve(known)
-    : sharedRead(reads, key, () => readRecord(chain, id).then(immutableRecord))
-  return pending.then((r) => {
-    if (pin !== undefined && r.commitment !== pin) throw new QuoteMismatch()
-    return r
-  })
+  return known ? Promise.resolve({ record: known }) : sharedRead(reads, key, () => readRecord(chain, id))
+}
+
+/** Immutable fields are reused while cached. Failed or evicted reads can be asked for again. */
+export async function getMessage(chain: ChainInfo, id: bigint, pin?: Hex): Promise<MessageRecord> {
+  const { record } = await getMessageWithCount(chain, id)
+  if (pin !== undefined && record.commitment !== pin) throw new QuoteMismatch()
+  return record
 }
 
 /**

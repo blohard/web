@@ -73,14 +73,15 @@ export async function savePending(post: PendingPost): Promise<void> {
   })
 }
 
-/** Every saved post with its records' bytes, read in one transaction so none is caught half finished. */
-export async function listPending(): Promise<PendingPost[]> {
+/** Matching saved posts with their records' bytes, read in one transaction so none is caught half finished. */
+export async function listPending(chainId?: number): Promise<PendingPost[]> {
   const posts: PendingPost[] = []
   await across(STORED, 'readonly', (t) => {
     const bytes = t.objectStore(STORES.pendingBytes)
     const all = t.objectStore(STORES.pending).getAll() as IDBRequest<SavedPost[]>
     all.onsuccess = () => {
       for (const saved of all.result) {
+        if (chainId !== undefined && saved.chainId !== chainId) continue
         const post = saved as PendingPost
         posts.push(post)
         for (const record of post.records) {

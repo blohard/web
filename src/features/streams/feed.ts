@@ -8,7 +8,7 @@ import { instance, notePoll, warnPoll } from '../../shared/poll-log'
 import { SvelteMap } from 'svelte/reactivity'
 import * as api from '../../lib/api'
 import { endingOf, newestFirst, oldestFirst } from '../../lib/board'
-import { ancestorsOf, readMessage, rememberMessages } from '../../lib/messages'
+import { ancestorsOf, getMessageWithCount, readMessage, rememberMessages } from '../../lib/messages'
 import { CONTEXT_DEPTH, groupProfileReplies, prepareRow, visibleConversations, appendConversations, retainedConversations, rowKey, type ConversationRowData } from './conversation'
 import { gates as ledger } from '../../lib/gates.svelte'
 import { sameAddress } from '../../lib/format'
@@ -173,25 +173,32 @@ function merge(f: Filter, v: View, events: Posted[]): void {
   if (placed) for (const arr of [v.top, v.inlined, v.replies]) arr.sort(newestFirst)
 }
 
-async function threadContext(
-  chain: ChainInfo,
-  held: Map<bigint, Posted>,
-  replies: Posted[],
-  retainPath = false,
-): Promise<Posted[]> {
-  const added = new Map<bigint, Posted>()
-  const stop = (id: bigint) => id === 0n || held.has(id) || added.has(id)
-  await Promise.all(replies.map(async (r) => {
-    if (!retainPath && stop(r.parentId)) return
+// Home needs just the immediate parent. Point reads started together share
+// a snapshot, including the counts for parents outside the selected pages.
+async function homeContext(v: View): Promise<Posted[]> {
+  const ids = new Set(v.inlined.map(r => r.parentId))
+  const added: Posted[] = []
+  await Promise.all([...ids].map(async id => {
+    if (v.held.has(id)) return
     try {
-      for await (const record of ancestorsOf(chain, r, CONTEXT_DEPTH)) {
-        if (!retainPath && (stop(record.id) || record.parentId === 0n)) break
-        const ctx: Posted = record
-        added.set(ctx.id, ctx)
-        if (ctx.parentId === 0n || (!retainPath && stop(ctx.parentId))) break
-      }
+      const { record, replies } = await getMessageWithCount(v.chain, id)
+      added.push(record)
+      if (replies !== undefined && !v.counts.has(id)) v.counts.set(id, replies)
     } catch {
-      // Keep the context already found; the next look retries the missing ancestors.
+      // Keep the other parents and the reply's context link. Retry on the next look.
+    }
+  }))
+  return added
+}
+
+/** The profile Replies tab shows a bounded path above every reply. */
+async function profileContext(v: View): Promise<Posted[]> {
+  const added = new Map<bigint, Posted>()
+  await Promise.all(v.replies.map(async r => {
+    try {
+      for await (const parent of ancestorsOf(v.chain, r, CONTEXT_DEPTH)) added.set(parent.id, parent)
+    } catch {
+      // Keep the context already found. The next look retries the missing ancestors.
     }
   }))
   return [...added.values()]
@@ -218,17 +225,17 @@ type Selection = Pick<Page, 'rows'> & {
 async function select(f: Filter, v: View, chain: ChainInfo, preservePreviews = false, fixed: ConversationRowData[] = [], resume = false): Promise<Selection> {
   const byId = new Map(v.held)
   const profileReplies = f.kind === 'author-replies'
-  const context = await threadContext(chain, byId, profileReplies ? v.replies : v.inlined, profileReplies)
+  const homeStream = groupsSelectedOnly(f)
+  const context = homeStream ? await homeContext(v) : profileReplies ? await profileContext(v) : []
   for (const c of context) byId.set(c.id, c)
   const all = [...byId.values()]
-  const selectedOnly = groupsSelectedOnly(f)
   const ended = new Set(all.filter(p => endingOf(ledger.message(chain, p.id))).map(p => p.id))
-  const eligibleIds = new Set(all.filter(p => (!appliesMutes(f) || !muted.has(p.author))
-    && (!selectedOnly || v.held.has(p.id)) && !ended.has(p.id)).map(p => p.id))
+  const mutedIds = new Set(appliesMutes(f) ? all.filter(p => muted.has(p.author)).map(p => p.id) : [])
+  const eligibleIds = new Set(all.filter(p => !mutedIds.has(p.id)
+    && (!homeStream || v.held.has(p.id)) && !ended.has(p.id)).map(p => p.id))
   const { posts, activity, source } = selectConversations(f, {
     top: v.top, inlined: v.inlined, replies: v.replies, context, parents: byId, eligibleIds, ended,
   })
-  const homeStream = f.kind === 'timeline' || f.kind === 'following'
   // The curated tab's membership is the host's: its pages and changes carry
   // only listed authors' posts and replies, the reader's replies to listed
   // authors, and direct replies to the reader when they are listed.
@@ -266,7 +273,6 @@ async function select(f: Filter, v: View, chain: ChainInfo, preservePreviews = f
       separate.add(row.root.id)
     }
     const concealed = collapsedParents(key, prior?.rows ?? [])
-    const mutedIds = new Set(all.filter(p => appliesMutes(f) && muted.has(p.author)).map(p => p.id))
     for (const row of rows) {
       const parent = row.root.post?.parentId
       const owner = owners.get(row.root.id)
@@ -294,8 +300,8 @@ async function present(f: Filter, v: View, chain: ChainInfo, limit: number, pres
   const ids = [...new Set(selected.rows.slice(0, limit).flatMap((r) => [r.root.id, ...r.cards.map((c) => c.post.id)]))]
   const counts = new SvelteMap<bigint, number>()
   for (const id of ids) if (v.counts.has(id)) counts.set(id, v.counts.get(id)!)
-  // A pair may name an older root outside the fetched pages. Only those
-  // missing point reads follow the rows; all other counts came with records.
+  // A cached parent or profile ancestor can lack a count. Only those
+  // missing point reads follow the rows. Other counts came with records.
   const missing = ids.filter((id) => !counts.has(id))
   const countsReady = (async () => {
     for (let start = 0; start < missing.length; start += 50) {

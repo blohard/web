@@ -23,7 +23,7 @@ publication to the new page or replay its focus/reveal commands.
 | Home tabs and keyring membership | The Home visit, scoped by chain; membership also by wallet and market | Sidebar returns copy the selected tab and keyring side, and reuse displayed membership. Polls cue membership changes; only first load and explicit refresh adopt them. |
 | Home draft and quotes | `draft.svelte.ts`; one `DraftBox` | Tab memory across navigation. The draft reply rule is scoped to chain, Board and account and clears with the submitted draft. Quote presses are events, delivered once. |
 | Immutable message records and interpreted bodies | `messages.ts` by deployment/id; content cache by hash | Tab memory. Missing bodies are retryable, not permanent cache entries: a card asks once more four seconds after a miss, past the host's promotion of a new post's held body, and a missing or failed body offers try again. A rebuilt index (new generation) drops the chain's records; records of the replaced history are never served again. |
-| Picture downloads | `picture-slots.ts`, `record-images.ts`; the page, then the rendered body | Pictures that open on their own share four downloads at once, first come first served; one the reader presses, or presses while it waits, starts at once. A body that leaves the page stops its pictures, waiting or downloading. A re-render of the same body stops nothing. |
+| Picture downloads | `shared/slots.ts`, `record-images.ts`; the page, then the rendered body | Pictures that open on their own share four downloads at once, first come first served; one the reader presses, or presses while it waits, starts at once. A body that leaves the page stops its pictures, waiting or downloading. A re-render of the same body stops nothing. |
 | Post rule edits and deletion | `message-actions.svelte.ts`; Board and post | One in-flight action shared across mounted copies. Receipt updates the gate ledger without a page reload. A change whose receipt never came keeps its hash in browser storage (`tracked-changes.svelte.ts`): no other change to the post is sent until a check finds it landed or reverted, or the reader clears it. A card shown with one outstanding checks once on its own. |
 | Account writes: author gate, deactivation, block and unblock, list edits | `account-actions.svelte.ts`; deployment and account | One at a time per account, kept the same way: while one may still land, Settings, the profile's block control and the list editor hold their changes and offer check and clear. Blocking may send the list and then the gate; the latest hash is the one kept. A block whose list write landed without its gate (the second step never ran) shows on the profile as not enforced yet, with enforce my blocklist; a check never sends it. |
 | Reply folds | `reply-fold.svelte.ts`; mounted reply and explicit refresh | Uses the parent author's blocklist and account-level key rule, never the per-post gate. Keeps the verdict through paging, local writes and failed page refreshes. `features/messages/gating.svelte.ts` shares only unfinished indexed reads; it does not cache settled verdicts. |
@@ -38,6 +38,8 @@ stores. A stale completion cannot overwrite the result for another key. Effects
 subscribe to requests/events; they do not copy and reset the state they observe.
 The pending-upload list uses the same rule: `Resource` owns its displayed list,
 while each publication owns its retries and remains alive after the list unmounts.
+Recovery reads the saved metadata first and only requests separate attachment
+and body bytes for the current chain.
 
 An effect follows everything read while it runs, including reads inside the
 functions it calls. So an effect that opens a poller, registers a listener or
@@ -54,12 +56,16 @@ the queue through `countsReady` before starting the next look.
 
 `sharedRead` shares only outstanding requests with the same key. Each reader
 owns its keys and caches; success and failure both release the flight. It does
-not queue unrelated work or remember completed results.
+not queue unrelated work or remember completed results. The notification dot
+and page share matching post and key inbox requests while retaining their
+own cursors and acknowledgment rules.
 
-Name lookups share up to 512 outstanding addresses and use two HTTP lanes.
-Retry waits hold their address's flight, not a lane. A visitor's 429 pauses all
-name requests; a 503 leaves other names free to hit the host cache. A full queue
-reports a retryable failure to sponsorship; it never establishes that a name is absent.
+Names and link previews each have two HTTP slots. Each waiting read takes
+the next available slot in its own pool. Name lookups share up to 512
+outstanding addresses. Retry waits keep their place in that limit and
+release their slot. A visitor's 429 pauses all name requests. A 503 leaves
+other names free to hit the host cache. A full queue reports a retryable
+failure to sponsorship and never establishes that a name is absent.
 
 Full pages discover installed browser wallets with EIP-6963 and offer each by
 name. Selection uses that exact provider, not whichever wallet last overwrote
@@ -205,8 +211,9 @@ the visit's saved limit. `olderFeed` keeps displayed rows unchanged and appends
 older cards below them, including when those cards belong to a conversation
 already shown. Back preserves those row boundaries while applying current filters
 and endings. Explicit Refresh may combine the conversations again. Everyone keeps
-its displayed key events in place too. These choices
-are independent of the refresh cue, which only reports waiting changes.
+its displayed key events in place too. Its first key page loads alongside
+posts. A failed post read leaves the key cursor unchanged, and a failed key
+read still lets posts through. These choices are independent of the refresh cue, which only reports waiting changes.
 A resumed snapshot restores its pending cue; a fresh load starts with no cue.
 
 ## Feed selection
@@ -229,7 +236,9 @@ into appended conversations, keeping siblings together. An already displayed par
 is named by a context link rather than repeated. A refresh may combine those rows again.
 
 Every Home stream shows a displayed reply's immediate parent as context, regardless
-of whom the reader follows or whether a wallet is connected. Context does not
+of whom the reader follows or whether a wallet is connected. Missing parents
+share bounded index snapshots. Fresh reads also supply reply counts, while
+a cached parent supplies only its immutable fields. Context does not
 select that parent's other replies or recursively add its ancestors. All Home
 streams choose preview cards and their immediate-parent context first, then build
 rows from those cards' reply connections in one pass. No missing or omitted card is

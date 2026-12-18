@@ -8,8 +8,12 @@ import { decode, isInlineImage } from '../../lib/envelope'
 import { follows } from '../../lib/follows.svelte'
 import { fmtBytes, shortHex } from '../../lib/format'
 import { modal } from '../../shared/modal'
-import { pictureSlots } from './picture-slots'
+import { Slots } from '../../shared/slots'
 import { wallet } from '../../lib/wallet.svelte'
+
+// Limit automatic downloads across the page so a long stream does not
+// time them out on a slow link. A picture that leaves gives up its place.
+export const pictureSlots = new Slots(4)
 
 /** Aborted once a rendered body leaves the page, stopping its pictures. */
 const leaving = new WeakMap<HTMLElement, AbortController>()

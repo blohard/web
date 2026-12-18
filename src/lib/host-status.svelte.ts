@@ -5,13 +5,9 @@ import { getStatus } from './store'
 import { host } from './host.svelte'
 import { mergePolicy } from './host-policy'
 import { relayStatus } from './relay-status'
+import { later, type Schedule } from '../shared/schedule'
 import type { Status } from './types'
 
-type Schedule = (work: () => void, delay: number) => () => void
-const later: Schedule = (work, delay) => {
-  const timer = setTimeout(work, delay)
-  return () => clearTimeout(timer)
-}
 /** Waits after each failed first read. The page needs the status, so the last wait repeats. */
 const FAILED = [2_000, 5_000, 10_000, 20_000, 30_000]
 /** Waits while gates validate. The host checks them again each minute. */

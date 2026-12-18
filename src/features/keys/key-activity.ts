@@ -61,7 +61,7 @@ export class KeyActivityFeed {
   visible() { return this.items.filter(visibleKeyActivity) }
   frontier() { return this.next }
   get revision() { return this.version }
-  async load(limit: number, refresh: boolean) {
+  async load(limit: number, refresh: boolean, first?: ReturnType<typeof readKeyActivity>) {
     const reset = refresh || !this.loaded
     let items = reset ? [] : [...this.items], next = reset ? null : this.next
     const oldest = reset ? this.items.at(-1) : undefined
@@ -69,7 +69,7 @@ export class KeyActivityFeed {
     // A bounded walk leaves a continuation for the next "show more" press.
     for (let round = 0; round < 8 && (reset && round === 0 || next !== null); round++) {
       if (items.filter(visibleKeyActivity).length >= limit && (!oldest || !next || newerPosition(next, oldest) >= 0)) break
-      const page = await readKeyActivity(this.chain, this.market, next)
+      const page = await (reset && round === 0 && first ? first : readKeyActivity(this.chain, this.market, next))
       items.push(...page.items); next = page.next
     }
     if (reset) this.version++

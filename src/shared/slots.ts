@@ -1,21 +1,25 @@
-// Pictures that open on their own (features/messages/record-images.ts) share a few download
-// slots, first come first served, so a stream full of them does not start every
-// download at once and time some out on a slow link. A picture whose card
-// left while it waited never takes a slot.
-
+/** Give each waiting request the next available slot, in arrival order. */
 export class Slots {
   private active = 0
   private waiting: { start: () => void }[] = []
 
   constructor(readonly size: number) {}
 
+  /** Hold a slot for one attempt. A retry waits outside the pool. */
+  async run<T>(work: () => Promise<T>): Promise<T> {
+    const release = await this.take()
+    try { return await work() } finally { release() }
+  }
+
   /** The way to give the slot back, or null when `signal` aborted first. */
-  take(signal: AbortSignal): Promise<(() => void) | null> {
-    if (signal.aborted) return Promise.resolve(null)
+  take(): Promise<() => void>
+  take(signal: AbortSignal): Promise<(() => void) | null>
+  take(signal?: AbortSignal): Promise<(() => void) | null> {
+    if (signal?.aborted) return Promise.resolve(null)
     return new Promise((resolve) => {
       const entry = {
         start: () => {
-          signal.removeEventListener('abort', cancel)
+          signal?.removeEventListener('abort', cancel)
           this.active++
           let released = false
           resolve(() => {
@@ -34,11 +38,8 @@ export class Slots {
       if (this.active < this.size) entry.start()
       else {
         this.waiting.push(entry)
-        signal.addEventListener('abort', cancel, { once: true })
+        signal?.addEventListener('abort', cancel, { once: true })
       }
     })
   }
 }
-
-/** Every picture that opens on its own, across the page. */
-export const pictureSlots = new Slots(4)

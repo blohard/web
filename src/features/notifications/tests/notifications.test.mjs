@@ -360,6 +360,26 @@ test('indicator checks exclude blocked accounts at the host and retry failed rea
   assert.equal(dot.shown(me), true, 'an outage preserves the known indicator')
 })
 
+test('the dot and page share only outstanding notification reads for the same reader', async () => {
+  const dot = new NotificationDot(), s = states.get(mock.chain.id)
+  associate(s, 10)
+  const fetch = globalThis.fetch
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  globalThis.fetch = async (...args) => { await waiting; return fetch(...args) }
+  const page = findNotifications([mock.chain], me)
+  const checks = [me, other].map(who => dot.check([mock.chain], who, undefined))
+  await new Promise(setImmediate)
+  release()
+  await Promise.all(checks)
+  assert.equal((await page).items[0].post.id, 10n)
+  assert.deepEqual(calls.map(c => c.body.account).sort(), [me, other].sort())
+  assert.equal(dot.shown(me), true)
+  assert.equal(dot.shown(other), false)
+  await dot.check([mock.chain], me, undefined)
+  assert.equal(calls.length, 3)
+})
+
 test('concurrent checks share their request and account switches keep independent state', async () => {
   const dot = new NotificationDot(), s = states.get(mock.chain.id)
   associate(s, 2)

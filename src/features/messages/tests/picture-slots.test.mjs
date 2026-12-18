@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 import { load, install, teardown, hash } from '../../../../scripts/harness.mjs'
-const { Slots } = await load('features/messages/picture-slots.ts')
+const { Slots } = await load('shared/slots.ts')
 const { fetchContent } = await load('lib/store.ts')
 beforeEach(install)
 after(teardown)

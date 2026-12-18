@@ -121,6 +121,21 @@ test('a cold page queues names with only two active lookups', async () => {
   assert.equal(maximum, 2)
 })
 
+test('a slow name leaves the other slot free for all later names', async () => {
+  const slow = deferred()
+  let calls = 0
+  globalThis.fetch = async () => {
+    if (++calls === 1) await slow.promise
+    return response({ name: null, source: null, avatar: null })
+  }
+  const reads = ['11', '22', '33'].map(id => names.hint(address(id)))
+  await new Promise(setImmediate)
+  const started = calls
+  slow.resolve()
+  await Promise.all(reads)
+  assert.equal(started, 3)
+})
+
 test('a temporary name refusal waits and retries without caching it as absence', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   let calls = 0

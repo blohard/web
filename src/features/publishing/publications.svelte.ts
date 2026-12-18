@@ -12,17 +12,13 @@ import { shortHex } from '../../lib/format'
 import { deletePending, listPending, type PendingPost } from './pending'
 import { canForgetFailedPost, publishPost, type PostArgs } from './posting'
 import { checkChain, recoverPost, resolvePendingId, uploadResult, type Recovery } from './recovery'
+import { later, type Schedule } from '../../shared/schedule'
 import type { ChainInfo } from '../../lib/types'
 
 type Result = Recovery & { cleared: boolean }
 type Outcome = { kind: 'progress' | 'ok' | 'err'; note: string; id: bigint | null; txHash: PendingPost['txHash'] }
 type Send = Omit<PostArgs, 'pending' | 'onNote' | 'onWarn'>
 type Accepted = (chain: ChainInfo, id: bigint, parentId: bigint) => Promise<void>
-type Schedule = (work: () => void, delay: number) => () => void
-const later: Schedule = (work, delay) => {
-  const timer = setTimeout(work, delay)
-  return () => clearTimeout(timer)
-}
 const FIRST_RETRY = 15_000
 const MAX_RETRY = 180_000
 
@@ -252,8 +248,8 @@ export class Publications {
 
   async list(chainId: number): Promise<Publication[]> {
     try {
-      for (const post of await listPending()) {
-        if (post.chainId === chainId && !this.finished.has(post.key)) this.get(post)
+      for (const post of await listPending(chainId)) {
+        if (!this.finished.has(post.key)) this.get(post)
       }
     } catch (e) {
       // A failed save must not strand bytes still held by a live operation.

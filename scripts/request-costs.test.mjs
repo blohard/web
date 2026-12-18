@@ -5,7 +5,7 @@ import { after, beforeEach, test } from 'node:test'
 import { zeroAddress } from 'viem'
 import { load, mock, install, teardown, address, feedPost, feedHistory, counted, gateChanged,
   makePost, sign, txHash, posted } from './host-harness.mjs'
-const { loadFeed, olderFeed, peekFeed } = await load('features/streams/feed.ts')
+const { loadFeed, olderFeed, resumeFeed, peekFeed } = await load('features/streams/feed.ts')
 const { readThread, replySlice } = await load('features/streams/replies.ts')
 const { gates } = await load('lib/gates.svelte.ts')
 const { getMessage } = await load('lib/messages.ts')
@@ -70,6 +70,22 @@ for (const [historySize, retained] of [[100, 20], [2000, 200]]) {
     assert.equal(page.rows.length, heldRows + 51, 'a two-page update adds all new rows')
   })
 }
+
+for (const depth of [1, 5]) test(`Home batches 20 distinct parents and their counts at depth ${depth}`, async () => {
+  const followed = address('66'), other = address('77')
+  const posts = Array.from({ length: 20 * (depth + 1) }, (_, i) =>
+    feedPost(i + 1, i < 20 ? 0 : i - 19, i < 20 * depth ? other : followed))
+  feedHistory(posts)
+  const filter = { kind: 'following', authors: [followed], includeRepliesToViewer: false }
+  const page = await budget({ feed: 1, state: 1 }, () => counted(loadFeed(mock.chain, filter)))
+  const parents = posts.slice(-40, -20).reverse()
+  assert.deepEqual(page.rows.map(row => row.root.id), parents.map(p => p.id))
+  assert.deepEqual(mock.calls[1].ids, parents.map(p => String(p.id)))
+  assert.equal(page.counts.size, 40)
+  for (const parent of parents) assert.equal(page.counts.get(parent.id), 1)
+  await budget({}, () => cardReads(posts.slice(-40)))
+  await budget({}, () => counted(resumeFeed(mock.chain, filter)))
+})
 
 for (const children of [100, 2000]) {
   test(`thread request budget: ${children} direct replies`, async () => {

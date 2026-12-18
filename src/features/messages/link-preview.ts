@@ -5,7 +5,7 @@ import type { Quote } from '../../lib/reference-syntax'
 import { messageText, previewLimit, type TextSegment } from './message-text'
 import { responseJson, retryAfter } from '../../shared/response-json'
 import { sharedRead } from '../../shared/shared-read'
-import { SerialQueue } from '../../shared/serial-queue'
+import { Slots } from '../../shared/slots'
 
 export type PreviewLink = { url: string; source: string; localPath?: string }
 export type PreviewPost = { chain: number; id: bigint }
@@ -72,7 +72,7 @@ export function checkedPreview(value: unknown): LinkMetadata | null {
   return { title: p.title, description: p.description, image }
 }
 
-/** A queued read found its endpoint paused and gave its lane back. */
+/** A queued read found its endpoint paused and gave its slot back. */
 const PAUSED = Symbol('paused')
 const ACTIVE_READS = 64
 const WAITING_READS = 64
@@ -95,8 +95,7 @@ export class LinkPreviews {
   private flights = new Map<string, Promise<LinkMetadata | null>>()
   private active = 0
   private waiting: (() => void)[] = []
-  private lanes = [new SerialQueue(), new SerialQueue()]
-  private nextLane = 0
+  private slots = new Slots(2)
   /**
    * When each endpoint may be asked again after the host refused this visitor
    * outright (429). Published and draft previews have separate allowances; a
@@ -134,11 +133,11 @@ export class LinkPreviews {
 
   private async run(link: PreviewLink, key: string, scoped: string, post?: PreviewPost): Promise<LinkMetadata | null> {
     const endpoint = post ? 'post' : 'draft'
-    // Paused reads leave the request lanes free for the other endpoint.
+    // Paused reads leave the request slots free for the other endpoint.
     let asked = 0
     for (;;) {
       for (let wait = this.until[endpoint] - Date.now(); wait > 0; wait = this.until[endpoint] - Date.now()) await this.pause(wait)
-      const answer = await this.lanes[this.nextLane++ % 2]!.run<LinkMetadata | null | typeof PAUSED>(() => {
+      const answer = await this.slots.run<LinkMetadata | null | typeof PAUSED>(() => {
         // The other endpoint may have fetched this page while this read waited.
         const shared = this.fresh(key)
         if (shared) return Promise.resolve(shared.value)

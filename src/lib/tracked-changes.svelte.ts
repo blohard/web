@@ -11,10 +11,11 @@ import type { ChainInfo } from './types'
 export type Outcome = 'landed' | 'reverted' | 'pending'
 
 /**
- * `name` and `keyOf` name the subject's storage key; `apply` makes a landed
+ * `name` and `keyOf` name the subject's storage key. `apply` makes a landed
  * receipt's effect show, as a completed write would have.
  */
 export function trackedChanges<S>(name: string, keyOf: (chain: ChainInfo, subject: S) => string,
+  messages: { busy: string; unsettled: string },
   apply: (chain: ChainInfo, subject: S, receipt: Receipt) => void) {
   const tracked = (chain: ChainInfo, subject: S) => trackedTransaction(`blohard.${name}/${keyOf(chain, subject)}`)
   return {
@@ -24,14 +25,14 @@ export function trackedChanges<S>(name: string, keyOf: (chain: ChainInfo, subjec
     /** Whether that hash reached browser storage, so a reload still knows it. */
     saved(chain: ChainInfo, subject: S): boolean { return tracked(chain, subject).saved },
     /** `work` reports each hash the wallet returns through `sent`, before waiting for its receipt. */
-    async run<T>(chain: ChainInfo, subject: S, work: (sent: (hash: Hex) => void) => Promise<T>, busyMessage: string, unsettledMessage: string): Promise<T> {
+    async run<T>(chain: ChainInfo, subject: S, work: (sent: (hash: Hex) => void) => Promise<T>): Promise<T> {
       const change = tracked(chain, subject)
       const release = change.acquire()
-      if (!release) throw new Error(busyMessage)
+      if (!release) throw new Error(messages.busy)
       let sent: Hex | null = null
       try {
         change.sync()
-        if (change.hash) throw new Error(unsettledMessage)
+        if (change.hash) throw new Error(messages.unsettled)
         const result = await work((hash) => { sent = hash; change.save(hash) })
         if (sent) change.finish(sent)
         return result

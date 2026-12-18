@@ -4,10 +4,9 @@ import { setImmediate } from 'node:timers/promises'
 import { install, load, teardown } from '../../../../scripts/harness.mjs'
 
 const { fetchContent, hashOf } = await load('lib/store.ts')
-const { hydrateRecords } = await load('features/messages/record-images.ts')
+const { hydrateRecords, pictureSlots } = await load('features/messages/record-images.ts')
 const { follows } = await load('lib/follows.svelte.ts')
 const { host } = await load('lib/host.svelte.ts')
-const { pictureSlots } = await load('features/messages/picture-slots.ts')
 const bytes = new TextEncoder().encode('version/1 image/png\npicture')
 const hash = hashOf(bytes)
 const interrupted = () => new Response(new ReadableStream({

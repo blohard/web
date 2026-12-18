@@ -9,7 +9,7 @@ import type { Posted } from '../../lib/types'
 
 /** Other streams limit previews; Curated shows every selected, loaded reply. */
 const REPLY_PREVIEW = 3
-/** Bound both context retrieval and the ancestor chain a profile reply shows. */
+/** Bound both the retrieval and display of a profile reply's ancestor chain. */
 export const CONTEXT_DEPTH = 5
 
 /**
@@ -94,9 +94,12 @@ export function withInlined(
     merged.push(p)
   }
   const newest = (p: Posted): Posted => {
-    const members = [p, ...(groups.get(p.id) ?? [])]
-    for (const m of [...members]) members.push(...(chains.get(m.id) ?? []))
-    return members.reduce((a, b) => (newestFirst(a, b) <= 0 ? a : b))
+    // The lead is already the newest sibling. Any sibling's chain can be newer.
+    let best = p
+    for (const root of groups.get(p.id) ?? [p]) {
+      for (const child of chains.get(root.id) ?? []) if (newestFirst(child, best) < 0) best = child
+    }
+    return best
   }
   const ranked = merged.map((post) => ({ post, newest: newest(post) }))
   ranked.sort((a, b) => newestFirst(a.newest, b.newest))

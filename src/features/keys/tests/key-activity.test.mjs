@@ -79,6 +79,25 @@ test('mutes apply to all participants and an unavailable keyring keeps posts usa
   assert.equal(result.complete, false)
 })
 
+test('Everyone starts its first key page alongside posts and commits only after posts succeed', async () => {
+  const activity = new EveryoneActivity(mock.chain, market)
+  let calls = 0
+  globalThis.fetch = async () => Response.json(answer([purchase(++calls)]))
+  const posts = Promise.withResolvers()
+  const first = activity.load(posts.promise, true, false)
+  await new Promise(setImmediate)
+  const started = calls
+  posts.reject(Error('no posts'))
+  await assert.rejects(first, /no posts/)
+  assert.equal(started, 1)
+  assert.deepEqual(activity.keys.visible(), [])
+  const page = { rows: [], limit: 20, complete: true }
+  const retry = await activity.load(Promise.resolve(page), false, false)
+  assert.equal(retry.entries[0].key, 'key/100/2')
+  await activity.load(Promise.resolve(page), false, false, 'resume')
+  assert.equal(calls, 2)
+})
+
 test('Everyone merges by block and log, keeps conversation order, and preserves shown rows on refresh', async () => {
   let items = [purchase(4), purchase(2)]
   globalThis.fetch = async () => Response.json(answer(items))

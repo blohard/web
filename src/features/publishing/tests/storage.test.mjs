@@ -20,6 +20,22 @@ test('fresh stores keep pending bytes and nonce reservations independently', asy
   assert.deepEqual(await tx(STORES.avatars, 'readonly', (s) => s.getAll()), [])
 })
 
+test('recovering a chain skips other chains before reading attachment bytes', async t => {
+  const { Publications } = await load('features/publishing/publications.svelte.ts')
+  const here = makePost(true), elsewhere = makePost(true)
+  elsewhere.chainId = here.chainId + 1
+  await pending.savePending(here)
+  await pending.savePending(elsewhere)
+  const reads = [], get = IDBObjectStore.prototype.get
+  t.mock.method(IDBObjectStore.prototype, 'get', function (key) {
+    if (this.name === STORES.pendingBytes) reads.push(key[0])
+    return get.call(this, key)
+  })
+  const recovered = await new Publications().list(here.chainId)
+  assert.deepEqual(recovered.map(op => op.post), [here])
+  assert.deepEqual(reads, here.records.map(() => here.key))
+})
+
 test('concurrent updates neither resurrect records nor touch identical bytes in another post', async () => {
   const a = makePost(true), b = makePost(true)
   await pending.savePending(a); await pending.savePending(b)

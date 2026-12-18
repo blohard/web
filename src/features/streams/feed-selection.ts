@@ -11,10 +11,11 @@ export function selectConversations(filter: Filter, records: {
   parents: Map<bigint, Posted>; eligibleIds: ReadonlySet<bigint>; ended: ReadonlySet<bigint>
 }) {
   const { context, parents, eligibleIds, ended } = records
+  const selected = groupsSelectedOnly(filter) ? eligibleIds : undefined
   const groupingIds = new Set(eligibleIds)
   // Home streams group only selected records. prepareRow adds their
   // immediate parent context without bridging to a distant selected ancestor.
-  if (!groupsSelectedOnly(filter)) for (const id of [...groupingIds]) {
+  if (!selected) for (const id of eligibleIds) {
     let parent = parents.get(id)?.parentId
     while (parent !== undefined && parents.has(parent) && !groupingIds.has(parent)) {
       groupingIds.add(parent)
@@ -54,9 +55,5 @@ export function selectConversations(filter: Filter, records: {
       break
     }
   }
-  const homeStream = filter.kind === 'timeline' || filter.kind === 'following'
-  const selected = homeStream
-    ? new Set([...records.top, ...records.inlined].filter(p => eligibleIds.has(p.id)).map(p => p.id))
-    : undefined
   return { posts, activity, source: { chains, groups, parents, ended, selected } }
 }

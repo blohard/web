@@ -1,5 +1,6 @@
 import { getAddress, type Address, type Hex } from 'viem'
 import { wireAddress, wireHash, uint32 } from '../../shared/wire-values'
+import { sharedRead } from '../../shared/shared-read'
 import { request } from '../../lib/api'
 import { sameAddress } from '../../lib/format'
 import { muted } from '../../lib/muted.svelte'
@@ -16,9 +17,16 @@ type Page = { items: KeyNotification[]; next: KeyPosition | null; truncated: boo
 export const keyNoticeId = (n: KeyNotification) => `${n.kind === 'key-trade' ? 'trade' : 'received'}/${n.chain.id}/${n.block}/${n.log}`
 /** The other account in a notice, the trader or the sender: mutes apply to it. */
 export const keyNoticeParty = (n: KeyNotification): Address => n.kind === 'key-trade' ? n.trader : n.from
+
+const pages = new Map<string, Promise<Page>>()
 /** `account`'s key inbox. Only an account with active keys has trades; any account can receive keys. */
-export async function readKeyNotifications(chain: ChainInfo, market: Address, account: Address,
+export function readKeyNotifications(chain: ChainInfo, market: Address, account: Address,
   before: KeyPosition | null = null, limit = 100): Promise<Page> {
+  const key = `${chain.id}/${chain.contract}/${market}/${account}/${before?.block}/${before?.log}/${limit}`
+  return sharedRead(pages, key, () => readPage(chain, market, account, before, limit))
+}
+
+async function readPage(chain: ChainInfo, market: Address, account: Address, before: KeyPosition | null, limit: number): Promise<Page> {
   const params = new URLSearchParams({ limit: String(limit) })
   if (before) { params.set('before_block', String(before.block)); params.set('before_log', String(before.log)) }
   const r = await request<any>(chain, `keyring/${account}/trades?${params}`)
