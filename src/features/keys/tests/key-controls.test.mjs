@@ -28,6 +28,8 @@ test('hidden controls cost no requests without a wallet or an indexed chain', as
   controls.watch({ ...mock.chain, id: mock.chain.id + 1 }, alice)()
   await settle()
   assert.equal(calls, 0)
+  assert.equal(controls.settled(mock.chain, null), true)
+  assert.equal(controls.settled({ ...mock.chain, id: mock.chain.id + 1 }, alice), true)
   assert.equal(controls.available(mock.chain, null), false)
   assert.equal(controls.available(mock.chain, alice), false)
 })
@@ -65,7 +67,9 @@ test('late and failed lookups cannot enable a different wallet', async () => {
   assert.equal(controls.available(mock.chain, alice), false)
   globalThis.fetch = async () => Response.json({ error: 'keyring_syncing' }, { status: 503 })
   controls.watch(mock.chain, bob)
+  assert.equal(controls.settled(mock.chain, bob), false)
   await settle()
+  assert.equal(controls.settled(mock.chain, bob), true)
   assert.equal(controls.available(mock.chain, bob), false)
 })
 

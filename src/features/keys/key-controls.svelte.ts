@@ -20,6 +20,12 @@ export class KeyControls {
     return this.read.watch(sharedKeyring(chain, account, market), identity)
   }
 
+  /** Navigation can show the other links after a failed first read. */
+  settled(chain: ChainInfo, account: Address | null): boolean {
+    const id = this.identity(chain, account)
+    return id === null || this.read.value(id) !== null || this.read.failure(id) !== null
+  }
+
   available(chain: ChainInfo, account: Address | null): boolean {
     const identity = this.identity(chain, account)
     const value = identity === null ? null : this.read.value(identity)

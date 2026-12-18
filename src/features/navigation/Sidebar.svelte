@@ -3,6 +3,7 @@
   // bar above the column, with the navigation and notice behind a menu
   // button. The wallet lives in the column header, top right.
   import { untrack } from 'svelte'
+  import { loadingDelay } from '../../shared/loading-delay.svelte'
   import mark from '../../assets/whale-mark.jpg'
   import keyMark from '../../assets/whale-key-mark.jpg'
   import { follows } from '../../lib/follows.svelte'
@@ -19,6 +20,16 @@
   }: { keyPage?: boolean; selected: ChainInfo | null } = $props()
 
   const checkingWallet = $derived(!wallet.account && (wallet.restoring || wallet.checkingAccount))
+  // Reveal the links together on a quick startup. Share one deadline across
+  // all three checks and never hide the menu again on later navigation.
+  let menuReady = $state(false)
+  const slow = loadingDelay(() => menuReady ? null : true)
+  $effect(() => {
+    if (menuReady) return
+    const settled = host.status && !checkingWallet && (!selected || keyControls.settled(selected, wallet.account))
+    if (settled || slow()) menuReady = true
+  })
+
   let kind = $derived(router.route.kind)
   // The narrow-screen menu is open for the page it was opened on, so any
   // navigation closes it without an effect resetting state.
@@ -66,7 +77,7 @@
   <button class="menu-toggle" aria-label={dot ? 'menu, new notifications' : 'menu'} aria-expanded={open} aria-controls="side-menu" onclick={() => { openOn = open ? null : router.route }}>☰{#if dot}<span class="dot" aria-hidden="true"></span>{/if}</button>
   <a class="brand" href={href.home()} onclick={home}><img class="mark" src={keyPage ? keyMark : mark} alt="" width="56" height="56" />blohard</a>
 
-  <div id="side-menu" class="side-menu" class:open>
+  <div id="side-menu" class="side-menu" class:open class:starting={!menuReady}>
   <nav class="side">
     <a href={href.home()} onclick={home} class:active={kind === 'home'}>home</a>
     <a onclick={navigate} href={href.following()} class:active={kind === 'following'}>following{#if follows.addresses.length}<span class="dim">{' · '}{follows.addresses.length}</span>{/if}</a>

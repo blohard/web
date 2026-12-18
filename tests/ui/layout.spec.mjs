@@ -13,6 +13,30 @@ async function wallet(page, { delayed = false, connected = true } = {}) {
   }, { accounts: connected ? [author] : [], delayed })
 }
 
+async function sidebarStartup(page, host, connected) {
+  host.post(1, 'A thread')
+  await wallet(page, { delayed: true, connected })
+  const statusReady = deferred(), keysReady = deferred(), market = host.chain.contract
+  await page.route('**/api/status', async route => {
+    const status = await (await host.answer(route.request())).json()
+    status.notice = 'A notice below the links'
+    status.keyrings = [{ chain: host.chain.id, market, start_block: 0 }]
+    await statusReady.promise
+    await route.fulfill({ json: status })
+  })
+  await page.route('**/keyring/*', async route => {
+    await keysReady.promise
+    await route.fulfill({ json: { market, active: true, holding: [], holders: [], truncated: { holding: false, holders: false } } })
+  })
+  await page.route('**/keyring/*/trades?*', route => route.fulfill({ json: {
+    market, active: true, items: [], next: null, truncated: false, checkpoint: host.at.checkpoint,
+  } }))
+  await page.route('**/keyring/*/balances?*', route => route.fulfill({ json: {
+    market, view: 'holding', active: false, own_balance: 0, total: 0, entries: [], next: null, checkpoint: host.at.checkpoint,
+  } }))
+  return { statusReady, keysReady }
+}
+
 for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
   test.use({ viewport: { width, height: 900 } })
 
@@ -301,28 +325,38 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     } finally { release.resolve() }
   })
 
-  for (const connected of [false, true]) test(`thread sidebar stays put through startup (connected=${connected})`, async ({ page, host }) => {
-    host.post(1, 'A thread')
-    await wallet(page, { delayed: true, connected })
-    const statusReady = deferred(), keysReady = deferred(), market = host.chain.contract
-    await page.route('**/api/status', async route => {
-      const status = await (await host.answer(route.request())).json()
-      status.notice = 'A notice below the links'
-      status.keyrings = [{ chain: host.chain.id, market, start_block: 0 }]
-      await statusReady.promise
-      await route.fulfill({ json: status })
-    })
-    await page.route('**/keyring/*', async route => {
-      await keysReady.promise
-      await route.fulfill({ json: { market, active: true, holding: [], holders: [], truncated: { holding: false, holders: false } } })
-    })
-    await page.route('**/keyring/*/trades?*', route => route.fulfill({ json: {
-      market, active: true, items: [], next: null, truncated: false, checkpoint: host.at.checkpoint,
-    } }))
-    await page.route('**/keyring/*/balances?*', route => route.fulfill({ json: {
-      market, view: 'holding', active: false, own_balance: 0, total: 0, entries: [], next: null, checkpoint: host.at.checkpoint,
-    } }))
+  for (const slow of [false, true]) test(`thread sidebar groups startup links within one delay (slow keyring=${slow})`, async ({ page, host }) => {
+    await page.clock.install({ time: new Date('2026-10-04T12:00:00Z') })
+    await page.clock.pauseAt(new Date('2026-10-04T12:00:01Z'))
+    const { statusReady, keysReady } = await sidebarStartup(page, host, true)
+    const links = page.locator('nav.side a:visible')
+    try {
+      await page.goto('/p/84532/1')
+      if (width === 390) await page.getByRole('button', { name: 'menu' }).click()
+      await expect(page.locator('.brand')).toBeVisible()
+      await page.clock.runFor(50)
+      expect(await links.count()).toBe(0)
+      statusReady.resolve()
+      await expect(page.locator('nav.side a[href="#/settings/84532"]')).toBeAttached()
+      await page.clock.runFor(50)
+      expect(await links.count()).toBe(0)
+      const readingKeys = page.waitForRequest('**/keyring/*')
+      await page.evaluate(() => window.finishAccounts())
+      await readingKeys
+      await page.clock.runFor(slow ? 199 : 50)
+      expect(await links.count()).toBe(0)
+      if (slow) {
+        await page.clock.runFor(1)
+        await expect(links).toHaveText(['home', /following/, 'settings', 'about', 'notifications', 'profile'])
+      }
+      keysReady.resolve()
+      await expect(links).toHaveText(['home', /following/, 'settings', 'about', 'notifications', 'profile', 'keyring'])
+      await expect(page.locator('.notice-line')).toBeVisible()
+    } finally { statusReady.resolve(); keysReady.resolve() }
+  })
 
+  for (const connected of [false, true]) test(`thread sidebar stays put through startup (connected=${connected})`, async ({ page, host }) => {
+    const { statusReady, keysReady } = await sidebarStartup(page, host, connected)
     try {
       await page.goto('/p/84532/1')
       if (width === 390) await page.getByRole('button', { name: 'menu' }).click()
