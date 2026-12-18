@@ -1,5 +1,6 @@
 // The host's application API. Ethereum calldata belongs to wallet submission;
 // page readers exchange records and cursors here.
+import { batch } from '../shared/batch.ts'
 import { wireAddress, wireHash, uint32, uint64 } from '../shared/wire-values.ts'
 import { ResponseTooLarge } from '../shared/response-bytes.ts'
 import { responseJson, retryAfter as retryAfterOf } from '../shared/response-json.ts'
@@ -115,47 +116,32 @@ export function record(m: WireRecord): RecordImage {
 
 export const message = (chain: ChainInfo, id: bigint, ancestors = 0, pin?: Hex) =>
   request<MessageAnswer>(chain, `message/${id}?ancestors=${ancestors}${pin ? `&commit=${pin}` : ''}`)
-type SnapshotAsk = {
-  ids: bigint[]; accounts: Address[]; memberships: Membership[]
-  resolve: (answer: Snapshot) => void; reject: (error: unknown) => void
-}
-const queued = new Map<string, SnapshotAsk[]>()
+type SnapshotAsk = { chain: ChainInfo; ids: bigint[]; accounts: Address[]; memberships: Membership[] }
 
 /** Independent card/profile reads made in one turn share a bounded snapshot. */
 export function snapshots(chain: ChainInfo, ids: bigint[] = [], accounts: Address[] = [], memberships: Membership[] = []): Promise<Snapshot> {
   if (ids.length + accounts.length + memberships.length > 50) return Promise.reject(new Error('at most fifty snapshot entries'))
-  const key = `${chain.id}:${chain.contract}`
-  let asks = queued.get(key)
-  if (!asks) {
-    asks = []
-    queued.set(key, asks)
-    const pending = asks
-    queueMicrotask(() => {
-      queued.delete(key)
-      let batch: SnapshotAsk[] = [], size = 0
-      const flush = () => { if (batch.length) void sendSnapshot(chain, batch); batch = []; size = 0 }
-      for (const ask of pending) {
-        const count = ask.ids.length + ask.accounts.length + ask.memberships.length
-        if (size + count > 50) flush()
-        batch.push(ask); size += count
-      }
-      flush()
+  return groupedSnapshots({ chain, ids, accounts, memberships }, `${chain.id}:${chain.contract}`)
+}
+
+const groupedSnapshots = batch<SnapshotAsk, Snapshot>(async asks => {
+  const { chain } = asks[0].input
+  const ids = asks.flatMap(({ input }) => input.ids.map(String))
+  const accounts = asks.flatMap(({ input }) => input.accounts)
+  const memberships = asks.flatMap(({ input }) => input.memberships)
+  const result = await request<Snapshot>(chain, 'state', { ids, accounts, memberships })
+  if (result.items.length !== ids.length || result.accounts.length !== accounts.length || result.memberships.length !== memberships.length) throw new Error('incomplete host snapshot')
+  let i = 0, a = 0, m = 0
+  for (const { input, resolve } of asks) {
+    resolve({
+      at: result.at,
+      items: result.items.slice(i, i + input.ids.length),
+      accounts: result.accounts.slice(a, a + input.accounts.length),
+      memberships: result.memberships.slice(m, m + input.memberships.length),
     })
+    i += input.ids.length; a += input.accounts.length; m += input.memberships.length
   }
-  return new Promise((resolve, reject) => asks.push({ ids, accounts, memberships, resolve, reject }))
-}
-async function sendSnapshot(chain: ChainInfo, asks: SnapshotAsk[]) {
-  const ids = asks.flatMap((a) => a.ids.map(String)), accounts = asks.flatMap((a) => a.accounts), memberships = asks.flatMap((a) => a.memberships)
-  try {
-    const result = await request<Snapshot>(chain, 'state', { ids, accounts, memberships })
-    if (result.items.length !== ids.length || result.accounts.length !== accounts.length || result.memberships.length !== memberships.length) throw new Error('incomplete host snapshot')
-    let i = 0, a = 0, m = 0
-    for (const ask of asks) {
-      ask.resolve({ at: result.at, items: result.items.slice(i, i + ask.ids.length), accounts: result.accounts.slice(a, a + ask.accounts.length), memberships: result.memberships.slice(m, m + ask.memberships.length) })
-      i += ask.ids.length; a += ask.accounts.length; m += ask.memberships.length
-    }
-  } catch (error) { for (const ask of asks) ask.reject(error) }
-}
+}, { weight: q => q.ids.length + q.accounts.length + q.memberships.length })
 
 export const feed = (chain: ChainInfo, filter: FeedFilter, cursor: Cursor | null = null, limit = 50) =>
   request<Page>(chain, 'feed', { filter, cursor, limit })

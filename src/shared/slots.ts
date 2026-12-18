@@ -3,7 +3,8 @@ export class Slots {
   private active = 0
   private waiting: { start: () => void }[] = []
 
-  constructor(readonly size: number) {}
+  readonly size: number
+  constructor(size: number) { this.size = size }
 
   /** Hold a slot for one attempt. A retry waits outside the pool. */
   async run<T>(work: () => Promise<T>): Promise<T> {

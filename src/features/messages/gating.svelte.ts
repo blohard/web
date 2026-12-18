@@ -3,6 +3,7 @@ import { hasResponseRight } from '../../lib/board'
 import { getMessage } from '../../lib/messages'
 import type { Address } from 'viem'
 import { gates as ledger } from '../../lib/gates.svelte'
+import { batch } from '../../shared/batch'
 import { sharedRead } from '../../shared/shared-read'
 import { isBlocked } from '../account/blocking'
 import { sameAddress } from '../../lib/format'
@@ -11,32 +12,18 @@ import { replyGateKind } from '../publishing/reply-rules'
 import type { ChainInfo, Posted } from '../../lib/types'
 
 export type Verdict = 'shown' | 'folded'
-type Ask = { creator: Address; holder: Address; block: bigint; resolve: (held: boolean | null) => void; reject: (error: unknown) => void }
-const queued = new Map<string, Ask[]>()
-function holds(chain: ChainInfo, gate: Address, creator: Address, holder: Address, block: bigint): Promise<boolean | null> {
-  const key = `${chain.id}:${chain.contract}:${gate}`.toLowerCase()
-  let asks = queued.get(key)
-  if (!asks) {
-    asks = []; queued.set(key, asks)
-    const pending = asks
-    queueMicrotask(() => {
-      queued.delete(key)
-      for (let start = 0; start < pending.length; start += 50) void send(chain, gate, pending.slice(start, start + 50))
-    })
-  }
-  return new Promise((resolve, reject) => asks.push({ creator, holder, block, resolve, reject }))
-}
-async function send(chain: ChainInfo, gate: Address, asks: Ask[]) {
-  try {
-    const result = await request<{ checkpoint: At['checkpoint']; held: boolean[] }>(chain, 'key-holdings', {
-      gate, pairs: asks.map(({ creator, holder }) => ({ creator, holder })),
-    })
-    if (!Array.isArray(result.held) || result.held.length !== asks.length || result.held.some(v => typeof v !== 'boolean')) throw new Error('invalid holdings answer')
-    const block = integer(result.checkpoint?.block ?? '')
-    // The key index can lag the Board even while both are healthy.
-    asks.forEach((ask, i) => ask.resolve(block >= ask.block ? result.held[i] : null))
-  } catch (error) { asks.forEach(ask => ask.reject(error)) }
-}
+type Holding = { chain: ChainInfo; gate: Address; creator: Address; holder: Address; block: bigint }
+const holds = batch<Holding, boolean | null>(async asks => {
+  const { chain, gate } = asks[0].input
+  const result = await request<{ checkpoint: At['checkpoint']; held: boolean[] }>(chain, 'key-holdings', {
+    gate, pairs: asks.map(({ input: { creator, holder } }) => ({ creator, holder })),
+  })
+  if (!Array.isArray(result.held) || result.held.length !== asks.length || result.held.some(v => typeof v !== 'boolean')) throw new Error('invalid holdings answer')
+  const block = integer(result.checkpoint?.block ?? '')
+  // The key index can lag the Board even while both are healthy.
+  asks.forEach((ask, i) => ask.resolve(block >= ask.input.block ? result.held[i] : null))
+})
+
 class Gating {
   // Only in-flight reads are shared. Mounted cards own the lasting verdicts.
   private blocks = new Map<string, Promise<boolean>>()
@@ -60,9 +47,10 @@ class Gating {
     const kind = replyGateKind(chain, gate)
     if (kind !== 'keys' && kind !== 'keys-blocklist') return 'shown'
     if (sameAddress(parentAuthor, reply.author)) return 'shown'
-    const key = `${chain.id}:${chain.contract}:${gate}:${parentAuthor}:${reply.author}:${reply.blockNumber}`.toLowerCase()
+    const group = `${chain.id}:${chain.contract}:${gate}`.toLowerCase()
+    const key = `${group}:${parentAuthor}:${reply.author}:${reply.blockNumber}`.toLowerCase()
     return await sharedRead(this.checks, key, async (): Promise<Verdict> => {
-      const held = await holds(chain, gate, parentAuthor, reply.author, reply.blockNumber)
+      const held = await holds({ chain, gate, creator: parentAuthor, holder: reply.author, block: reply.blockNumber }, group)
       if (held === null) throw new Error('key holdings have not caught up to this reply')
       return held ? 'shown' : 'folded'
     })

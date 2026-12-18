@@ -6,13 +6,11 @@
 // answer, a failure included. A failed read, or a body the host does not
 // have, can be asked for again; a missing body is asked for once more on its
 // own, since a new post's body reaches the host's store a moment after it.
+import { sharedTimer } from '../../shared/batch'
 import { Resource } from '../../shared/resource.svelte'
 
 type Later = (work: () => void, ms: number) => () => void
-const after: Later = (work, ms) => {
-  const timer = setTimeout(work, ms)
-  return () => clearTimeout(timer)
-}
+const after = sharedTimer()
 /** Past the host's promotion of a newly accepted post's held body, every 3 seconds. */
 const REASK_MS = 4_000
 
