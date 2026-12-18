@@ -15,7 +15,7 @@ jobs:
           submodules: recursive
       - uses: actions/setup-node@v4
         with:
-          node-version: '^24.22.1'
+          node-version: '^24.24.0'
           check-latest: true
           cache: npm
       - run: npm ci
@@ -47,7 +47,7 @@ jobs:
           version: v1.8.5
       - uses: actions/setup-node@v4
         with:
-          node-version: '^24.22.1'
+          node-version: '^24.24.0'
           check-latest: true
           cache: npm
       - run: forge build --root lib/protocol

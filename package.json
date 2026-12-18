@@ -23,19 +23,19 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
-    "@sveltejs/vite-plugin-svelte": "^7.3.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^24.13.3",
     "fake-indexeddb": "^6.2.5",
     "marked": "^18.0.12",
-    "svelte": "^5.56.10",
-    "svelte-check": "^4.7.6",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "typescript": "~6.0.2",
-    "vite": "^8.2.2"
+    "vite": "^8.4.4"
   },
   "dependencies": {
     "@coinbase/wallet-sdk": "4.3.6",
     "linkifyjs": "^4.3.3",
-    "viem": "^2.56.2"
+    "viem": "^2.58.14"
   }
 }
