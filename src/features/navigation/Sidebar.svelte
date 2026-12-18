@@ -18,6 +18,7 @@
     keyPage = false,
   }: { keyPage?: boolean; selected: ChainInfo | null } = $props()
 
+  const checkingWallet = $derived(!wallet.account && (wallet.restoring || wallet.checkingAccount))
   let kind = $derived(router.route.kind)
   // The narrow-screen menu is open for the page it was opened on, so any
   // navigation closes it without an effect resetting state.
@@ -55,6 +56,8 @@
     const r = router.route
     return r.kind === 'user' && wallet.is(r.address)
   })
+  const keyringLink = $derived(selected && wallet.account && keyControls.available(selected, wallet.account)
+    ? href.keyring(selected.id, wallet.account) : undefined)
   let onOwnKeyring = $derived(router.route.kind === 'keyring' && wallet.account !== null
     && wallet.is(router.route.address))
 </script>
@@ -67,16 +70,12 @@
   <nav class="side">
     <a href={href.home()} onclick={home} class:active={kind === 'home'}>home</a>
     <a onclick={navigate} href={href.following()} class:active={kind === 'following'}>following{#if follows.addresses.length}<span class="dim">{' · '}{follows.addresses.length}</span>{/if}</a>
-    {#if selected}
-      <a onclick={navigate} href={href.settings(selected.id)} class:active={kind === 'settings'}>settings</a>
-    {/if}
+    <a onclick={navigate} href={selected ? href.settings(selected.id) : undefined} class:active={kind === 'settings'}>settings</a>
     <a onclick={navigate} href={href.about()} class:active={kind === 'about'}>about</a>
     {#if wallet.account}
       <a onclick={navigate} href={href.notifications()} class:active={kind === 'notifications'}>notifications{#if dot}<span class="dot" aria-hidden="true"></span><span class="visually-hidden">{' new'}</span>{/if}</a>
-      <a onclick={navigate} href={selected ? href.user(selected.id, wallet.account) : '#/'} class:active={onOwnProfile}>profile</a>
-    {/if}
-    {#if selected && wallet.account && keyControls.available(selected, wallet.account)}
-      <a onclick={navigate} href={href.keyring(selected.id, wallet.account)} class:active={onOwnKeyring}>keyring</a>
+      <a onclick={navigate} href={selected ? href.user(selected.id, wallet.account) : undefined} class:active={onOwnProfile}>profile</a>
+      <a onclick={navigate} href={keyringLink} class:active={onOwnKeyring}>keyring</a>
     {/if}
   </nav>
 
@@ -85,7 +84,7 @@
     <button class="menu-disconnect" disabled={wallet.busy} onclick={() => { close(); void wallet.disconnect() }}>disconnect</button>
   {/if}
   <div class="side-block small">
-    {#if host.status?.notice}
+    {#if host.status?.notice && !checkingWallet}
       <p class="dim notice-line">{host.status.notice}</p>
     {/if}
   </div>

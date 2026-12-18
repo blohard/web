@@ -10,7 +10,7 @@ export const frames = (page, count = 4) => page.evaluate(count => new Promise(re
 
 export async function watchLayout(page, ids, { anchor = null } = {}) {
   await page.evaluate(({ ids, anchor }) => {
-    const find = id => document.querySelector(`article.msg:has(a[aria-label="open post #${id}"])`)
+    const find = id => document.querySelector(typeof id === 'string' ? id : `article.msg:has(a[aria-label="open post #${id}"])`)
     const visible = node => node && node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
     const samples = []
     let frame
@@ -36,13 +36,14 @@ export async function watchLayout(page, ids, { anchor = null } = {}) {
 export function expectStable(samples, ids) {
   expect(samples.length, 'sampled multiple animation frames').toBeGreaterThan(2)
   ids.forEach((id, i) => {
+    const label = typeof id === 'string' ? id : `post #${id}`
     const first = samples.findIndex(frame => frame[i] !== null)
-    expect(first, `post #${id} was displayed`).toBeGreaterThanOrEqual(0)
+    expect(first, `${label} was displayed`).toBeGreaterThanOrEqual(0)
     const shown = samples.slice(first).map(frame => frame[i])
-    expect(shown.every(Boolean), `post #${id} never disappears after its first visible frame`).toBe(true)
+    expect(shown.every(Boolean), `${label} never disappears after its first visible frame`).toBe(true)
     for (const field of ['y', 'height']) {
       const values = shown.filter(Boolean).map(rect => rect[field])
-      expect(Math.max(...values) - Math.min(...values), `post #${id} ${field} stays within one pixel`).toBeLessThanOrEqual(1)
+      expect(Math.max(...values) - Math.min(...values), `${label} ${field} stays within one pixel`).toBeLessThanOrEqual(1)
     }
   })
 }

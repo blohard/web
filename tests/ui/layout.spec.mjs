@@ -301,6 +301,55 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     } finally { release.resolve() }
   })
 
+  for (const connected of [false, true]) test(`thread sidebar stays put through startup (connected=${connected})`, async ({ page, host }) => {
+    host.post(1, 'A thread')
+    await wallet(page, { delayed: true, connected })
+    const statusReady = deferred(), keysReady = deferred(), market = host.chain.contract
+    await page.route('**/api/status', async route => {
+      const status = await (await host.answer(route.request())).json()
+      status.notice = 'A notice below the links'
+      status.keyrings = [{ chain: host.chain.id, market, start_block: 0 }]
+      await statusReady.promise
+      await route.fulfill({ json: status })
+    })
+    await page.route('**/keyring/*', async route => {
+      await keysReady.promise
+      await route.fulfill({ json: { market, active: true, holding: [], holders: [], truncated: { holding: false, holders: false } } })
+    })
+    await page.route('**/keyring/*/trades?*', route => route.fulfill({ json: {
+      market, active: true, items: [], next: null, truncated: false, checkpoint: host.at.checkpoint,
+    } }))
+    await page.route('**/keyring/*/balances?*', route => route.fulfill({ json: {
+      market, view: 'holding', active: false, own_balance: 0, total: 0, entries: [], next: null, checkpoint: host.at.checkpoint,
+    } }))
+
+    try {
+      await page.goto('/p/84532/1')
+      if (width === 390) await page.getByRole('button', { name: 'menu' }).click()
+      const targets = ['nav.side a[href="/about"]', 'aside.side .notice-line']
+      if (connected && width === 390) targets.push('.menu-disconnect')
+      await expect(page.locator(targets[0])).toBeVisible()
+      await expect(page.locator('nav.side a').filter({ hasText: 'settings' })).toBeHidden()
+      // A thread scrolls its post into view. Measure the dropdown relative to the moving phone bar.
+      const finish = await watchLayout(page, targets, { anchor: width === 390 ? 'aside.side' : null })
+      await frames(page)
+      statusReady.resolve()
+      await expect(page.locator('nav.side a[href="#/settings/84532"]')).toBeVisible()
+      await frames(page)
+      await page.evaluate(() => window.finishAccounts())
+      if (connected) {
+        await expect(page.locator('nav.side a[href="#/notifications"]')).toBeVisible()
+        await expect(page.locator('nav.side a').filter({ hasText: 'keyring' })).toBeHidden()
+        if (width === 390) await expect(page.locator('.menu-disconnect')).toBeVisible()
+      }
+      await frames(page)
+      keysReady.resolve()
+      if (connected) await expect(page.locator('nav.side a[href$="/keyring"]')).toBeVisible()
+      await expect(page.locator('.notice-line')).toBeVisible()
+      expectStable(await finish(), targets)
+    } finally { statusReady.resolve(); keysReady.resolve() }
+  })
+
   for (const connected of [true, false]) test(`a slow wallet check keeps the first post in place (connected=${connected})`, async ({ page, host }) => {
     host.post(1, 'Top post')
     await wallet(page, { delayed: true, connected })

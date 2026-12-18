@@ -130,6 +130,8 @@ aside.side .mark { width: 56px; height: 56px; border-radius: 50%; filter: satura
 aside.side .brand:hover .mark { filter: none; }
 nav.side { display: flex; flex-direction: column; }
 nav.side a { color: var(--fg); padding: 0.3rem 0.5rem; }
+/* Keep About, the menu disconnect button and the notice in place as links become available. */
+nav.side a:not([href]) { visibility: hidden; }
 nav.side a::before { content: "  "; white-space: pre; color: var(--dim); }
 nav.side a.active { color: var(--accent); font-weight: 600; }
 nav.side a.active::before { content: "> "; }
