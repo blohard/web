@@ -7,7 +7,7 @@
   import AccountKeyBadge from './AccountKeyBadge.svelte'
 
   let { chain, address, reloadKey }: { chain: ChainInfo; address: Address; reloadKey?: unknown } = $props()
-  const read = new Resource<boolean>()
+  const read = new Resource<boolean | null>()
   const market = $derived(host.keyringMarket(chain.id))
   const identity = $derived(`${chain.id}/${chain.contract}/${market}/${address}`.toLowerCase())
   const query = $derived.by(() => {

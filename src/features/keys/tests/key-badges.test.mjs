@@ -7,8 +7,7 @@ const { wallet } = await load('lib/wallet.svelte.ts')
 const { href } = await load('features/navigation/router.svelte.ts')
 const alice = address('22'), market = address('77')
 let calls, active
-const answer = () => Response.json({ market, view: 'holding', active, own_balance: 0,
-  entries: [], total: 0, next: null, checkpoint: { block: '12', hash: hash('aa') } })
+const answer = () => Response.json({ market, active: [active], checkpoint: { block: '12', hash: hash('aa') } })
 beforeEach(() => {
   install()
   calls = []; active = true
@@ -18,11 +17,11 @@ beforeEach(() => {
 })
 after(teardown)
 
-test('many signed out cards for one author share a one row indexed read', async () => {
+test('many signed out cards for one author share a single activation check', async () => {
   const cache = new KeyBadges()
   assert.deepEqual(await Promise.all(Array.from({ length: 40 }, () => cache.read(mock.chain, market, alice))), Array(40).fill(true))
   assert.equal(await cache.read(mock.chain, market, alice), true)
-  assert.deepEqual(calls, [`/api/chains/${mock.chain.id}/keyring/${alice}/balances?view=holding&limit=1`])
+  assert.deepEqual(calls, [`/api/chains/${mock.chain.id}/key-activations`])
 })
 
 test('negative answers refresh after five minutes and an activation holds for the session', async t => {
@@ -44,22 +43,28 @@ test('negative answers refresh after five minutes and an activation holds for th
   assert.equal(calls.length, 2)
 })
 
-test('failed initial reads back off and never invent activation', async () => {
+test('failed reads back off briefly without caching inactivity', async t => {
   const cache = new KeyBadges()
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now)
   globalThis.fetch = async () => { calls.push('failed'); return Response.json({ error: 'syncing' }, { status: 503 }) }
-  for (let i = 0; i < 20; i++) assert.equal(await cache.read(mock.chain, market, alice), false)
+  for (let i = 0; i < 20; i++) assert.equal(await cache.read(mock.chain, market, alice), null)
   assert.equal(calls.length, 1)
+  Date.now.mock.mockImplementation(() => now + 5001)
+  globalThis.fetch = async () => answer()
+  assert.equal(await cache.read(mock.chain, market, alice), true)
 })
 
 test('a late answer cannot give a new market the old activation', async () => {
-  const cache = new KeyBadges(), waiting = deferred()
-  globalThis.fetch = () => waiting.promise
+  const cache = new KeyBadges(), waiting = deferred(), started = deferred()
+  globalThis.fetch = () => { started.resolve(); return waiting.promise }
   const old = cache.read(mock.chain, market, alice)
+  await started.promise
   globalThis.fetch = async () => answer()
-  assert.equal(await cache.read(mock.chain, address('88'), alice), false)
+  assert.equal(await cache.read(mock.chain, address('88'), alice), null)
   waiting.resolve(answer())
   assert.equal(await old, true)
-  assert.equal(await cache.read(mock.chain, address('88'), alice), false)
+  assert.equal(await cache.read(mock.chain, address('88'), alice), null)
   active = false
   assert.equal(await cache.read({ ...mock.chain, contract: address('99') }, market, alice), false)
 })
@@ -76,4 +81,39 @@ test('the badge reserves its slot while hidden and links to the author market wi
   const otherChain = { ...mock.chain, id: mock.chain.id + 1 }
   assert.doesNotMatch(await renderComponent('features/keys/StreamKeyBadge.svelte', { ...props, chain: otherChain }), /key-slot/)
   assert.equal(calls.length, 0)
+})
+
+test('activation batches cap at 50, deduplicate authors and separate deployments and markets', async () => {
+  const cache = new KeyBadges()
+  globalThis.fetch = async (url, init) => {
+    const { accounts } = JSON.parse(init.body)
+    calls.push({ url, accounts })
+    return Response.json({ market, active: accounts.map(a => BigInt(a) % 2n === 1n),
+      checkpoint: { block: '12', hash: hash('aa') } })
+  }
+  const authors = Array.from({ length: 51 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
+  const flags = await Promise.all([
+    ...authors.map(a => cache.read(mock.chain, market, a)),
+    cache.read(mock.chain, market, authors[0]),
+    cache.read(mock.chain, address('88'), authors[0]),
+    cache.read({ ...mock.chain, contract: address('99') }, market, authors[0]),
+    cache.read({ ...mock.chain, id: 77 }, market, authors[0]),
+  ])
+  assert.deepEqual(flags, [...authors.map((_, i) => i % 2 === 0), true, null, true, true])
+  assert.deepEqual(calls.map(c => c.accounts.length), [50, 1, 1, 1, 1])
+  assert.equal(calls.at(-1).url, '/api/chains/77/key-activations')
+  await Promise.all(authors.map(a => cache.read(mock.chain, market, a)))
+  assert.equal(calls.length, 5)
+})
+
+test('a truncated, malformed or failed activation batch cannot award a badge', async () => {
+  const checkpoint = { block: '12', hash: hash('aa') }
+  for (const override of [{ active: [true] }, { active: [true, 1] }, { checkpoint: null },
+    { checkpoint: { ...checkpoint, block: '-1' } }, { market: address('88') }, null]) {
+    globalThis.fetch = async () => override
+      ? Response.json({ market, active: [true, true], checkpoint, ...override })
+      : Response.json({ error: 'keyring_syncing' }, { status: 503 })
+    const cache = new KeyBadges()
+    assert.deepEqual(await Promise.all([alice, address('33')].map(a => cache.read(mock.chain, market, a))), [null, null])
+  }
 })

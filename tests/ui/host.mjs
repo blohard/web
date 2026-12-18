@@ -58,6 +58,9 @@ export const test = base.extend({
           gateway: { names: true, link_previews: false }, keyrings: [] })
         case '/api/relay/status': return response({ error: 'not configured' }, 404)
       }
+      if (url.pathname.endsWith('/key-activations')) return response({
+        market: chain.contract, active: request.postDataJSON().accounts.map(() => false), checkpoint: state.at.checkpoint,
+      })
       if (url.pathname.startsWith('/api/names/')) return response({
         name: url.pathname.endsWith(author) ? 'alice.eth' : 'bob.eth', source: 'ens',
         avatar: url.pathname.endsWith(author) ? avatarUrl : null })

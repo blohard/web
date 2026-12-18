@@ -62,6 +62,9 @@ await withStack(async (stack) => {
     await send(creator, 'activate', [2n, quote.total, deadline], quote.total)
     assert.equal((await readKeyring(chain, creator.address, market.address)).active, true)
     assert.equal((await readKeyringPage(chain, creator.address, market.address, 'holders', null)).ownBalance, 2)
+    const { keyBadges } = await load('features/keys/key-badges.ts')
+    const authors = [creator.address, buyer.address]
+    assert.deepEqual(await Promise.all(authors.map(address => keyBadges.read(chain, market.address, address))), [true, false])
     const buyQuote = await call('quoteBuy', [creator.address, 3n])
     const bought = await send(buyer, 'buy', [creator.address, 3n, buyQuote.total, deadline], buyQuote.total)
     const transferQuote = await call('quoteTransfer', [creator.address, 2n])
