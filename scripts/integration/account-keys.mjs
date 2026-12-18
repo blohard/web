@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { build, createServer } from 'vite'
 import { readFile, mkdir, rename } from 'node:fs/promises'
-import { checkDeployment } from '../check-deployment.mjs'
+import { checkDeployment, checkHost } from '../check-deployment.mjs'
 import { mnemonicToAccount } from 'viem/accounts'
 import { withStack, waitFor } from './stack.mjs'
 
@@ -40,7 +40,7 @@ await withStack(async (stack) => {
       }
     }
     const built = JSON.parse(await readFile(`${stack.dir}/web-dist/deployment.json`, 'utf8'))
-    checkDeployment(built, status)
+    await checkHost(built, stack.site)
     assert.throws(() => checkDeployment({ ...built, market: stack.board.address }, status), /markets differ/)
     const creator = mnemonicToAccount(stack.mnemonic, { addressIndex: 1 })
     const buyer = mnemonicToAccount(stack.mnemonic, { addressIndex: 2 })

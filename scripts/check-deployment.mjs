@@ -28,15 +28,37 @@ export function checkDeployment(build, status) {
   }
 }
 
+export async function checkHost(build, origin) {
+  const options = { signal: AbortSignal.timeout(15_000), cache: 'no-store', redirect: 'error' }
+  const response = await fetch(new URL('/api/status', origin), options)
+  if (!response.ok) throw Error(`host status failed (${response.status})`)
+  const status = await response.json()
+  checkDeployment(build, status)
+
+  // Empty batches identify each handler by its documented error without
+  // reading content or waiting for a key index to finish syncing.
+  async function probe(path, body, code) {
+    const reply = await fetch(new URL(path, origin), {
+      ...options, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const result = await reply.json().catch(() => null)
+    if (reply.status !== 400 || result?.code !== code) {
+      throw Error(`incompatible batch endpoint ${path} (HTTP ${reply.status}). Upgrade the host before publishing the frontend.`)
+    }
+  }
+  if (status.store !== null) await probe('/api/bodies', { hashes: [] }, 'invalid_body_count')
+  for (const { chain } of status.keyrings ?? []) {
+    await probe(`/api/chains/${chain}/key-activations`, { accounts: [] }, 'invalid_account_count')
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const [origin, directory = 'dist'] = process.argv.slice(2)
     if (!origin) throw Error('usage: npm run check:deployment -- https://site.example [build directory]')
     const build = JSON.parse(await readFile(resolve(directory, 'deployment.json'), 'utf8'))
-    const response = await fetch(new URL('/api/status', origin), { signal: AbortSignal.timeout(15_000), cache: 'no-store' })
-    if (!response.ok) throw Error(`host status failed (${response.status})`)
-    checkDeployment(build, await response.json())
-    console.log('build and host account key configuration agree')
+    await checkHost(build, origin)
+    console.log('host supports the staged build’s account key configuration and batch reads')
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1

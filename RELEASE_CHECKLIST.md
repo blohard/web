@@ -35,24 +35,30 @@ button and leave the page usable. Record these as untested until tried on a phon
 
 ## Before publishing the frontend
 
-After building the candidate frontend and starting the intended host, run from
-`web/` (pass the staging directory when it is not `dist`):
+Upgrade the host first. Keep the previous frontend in service while checking
+the staged build against that host. From `web/`, pass the staging directory
+when it differs from `dist`.
 
 ```sh
 npm run check:deployment -- https://your-host.example /path/to/staged-dist
 ```
 
-Run this before swapping the staged directory into service. It reads only
-`/api/status`, compares its keyring market and chain with `deployment.json`
-emitted by Vite, and requires the verified blocklist and both key gates when
-keys are enabled. Gate addresses come from the host, not the frontend build;
-the host checks their getters against its Board, market and blocklist, but not
-their code: deploy gates only from this repository's contracts. If validation
-is still pending,
-wait and rerun the check. A mismatch must stop publication. No chain calls or
-private RPC configuration are involved. A build with keys disabled requires
-keys to be disabled on the host too. The small metadata file contains only the
-chain and public addresses already included in the client.
+Publish only after the check passes. It compares the key markets and chains in
+`/api/status` with `deployment.json`, which contains only the chain IDs and
+public addresses already in the client. No private RPC configuration is needed.
+A build with keys disabled requires keys to be disabled on the host too.
+
+With keys enabled, the host must publish the verified blocklist and both key
+gates. If verification is pending, wait and rerun the check. The host checks
+gate getters against its Board, market and blocklist. It does not check their
+code, so deploy gates only from this repository's contracts.
+
+The check also sends empty batches to `POST /api/bodies` when the host serves
+content and `POST /api/chains/{chain}/key-activations` for each key market.
+Expect HTTP 400 with `invalid_body_count` and `invalid_account_count`
+respectively. These responses confirm the routes are present without reading
+content, requiring a synced key index or making chain calls. A missing or
+incompatible route stops publication.
 
 ## Walkthrough
 

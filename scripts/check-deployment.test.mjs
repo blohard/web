@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkDeployment } from './check-deployment.mjs'
+import { checkDeployment, checkHost } from './check-deployment.mjs'
 const a = `0x${'11'.repeat(20)}`, b = `0x${'22'.repeat(20)}`, c = `0x${'33'.repeat(20)}`
 const build = { chains: [8453, 84532], market: a, devFund: b }
 const status = () => ({ keyrings: [{ chain: 84532, market: a }], chains: [
@@ -39,3 +39,60 @@ test('both chains verify independently even with the same market address', () =>
   s.keyrings[1].market = b
   assert.throws(() => checkDeployment(build, s), /markets differ/)
 })
+
+const origin = 'https://host.example'
+const bodies = '/api/bodies'
+const activations = '/api/chains/84532/key-activations'
+
+function mockHost(t, advertised, override = {}) {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.origin, origin)
+    if (url.pathname === '/api/status') return Response.json(advertised)
+    assert.equal(init.method, 'POST')
+    calls.push([url.pathname, JSON.parse(init.body)])
+    if (override[url.pathname]) return override[url.pathname]
+    const code = url.pathname === bodies ? 'invalid_body_count' : 'invalid_account_count'
+    return Response.json({ code }, { status: 400 })
+  })
+  return calls
+}
+
+test('publication checks body reads and every enabled key market', async t => {
+  const s = status()
+  s.keyrings.push({ chain: 8453, market: a })
+  s.chains.push({ ...s.chains[0], id: 8453 })
+  const calls = mockHost(t, { ...s, store: {} })
+  await checkHost(build, origin)
+  assert.deepEqual(calls, [
+    [bodies, { hashes: [] }], [activations, { accounts: [] }],
+    ['/api/chains/8453/key-activations', { accounts: [] }],
+  ])
+})
+
+test('publication skips only the roles the host does not serve', async t => {
+  const s = { ...status(), store: null }
+  const calls = mockHost(t, s)
+  await checkHost(build, origin)
+  assert.deepEqual(calls, [[activations, { accounts: [] }]])
+  s.store = {}
+  s.keyrings = []
+  calls.length = 0
+  await checkHost({ ...build, market: null, devFund: null }, origin)
+  assert.deepEqual(calls, [[bodies, { hashes: [] }]])
+})
+
+for (const path of [bodies, activations]) {
+  test(`publication requires the batch handler at ${path}`, async t => {
+    const override = {}
+    mockHost(t, { ...status(), store: {} }, override)
+    for (const response of [
+      new Response(null, { status: 404 }),
+      new Response('<html>app shell</html>'),
+      Response.json({ code: 'bad_request' }, { status: 400 }),
+    ]) {
+      override[path] = response
+      await assert.rejects(checkHost(build, origin), error => error.message.includes(path))
+    }
+  })
+}
