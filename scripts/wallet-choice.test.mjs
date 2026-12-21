@@ -216,18 +216,20 @@ test('missing or ambiguous remembered wallets stay disconnected instead of using
   assert.equal(w.account, address('33'), 'an explicit choice still works')
 })
 
-test('a remembered wallet arriving after the restore deadline stays a choice without changing accounts', async t => {
+test('a unique remembered wallet can still restore after the loading indicator expires', async t => {
   storage(t, [['blohard.wallet.browser', '"io.metamask"'], ['blohard.wallet.connected', 'true']])
   const win = browserWindow(t), mm = remote(address('22'))
   mm.emit([address('22')])
   const w = new Wallet(undefined, 20, 5)
   await new Promise(r => setTimeout(r, 15))
-  announce(win, info(1), mm.provider)
+  assert.equal(w.restoring, false)
+  win.addEventListener('eip6963:requestProvider', () => announce(win, info(1), mm.provider))
+  win.dispatchEvent(new Event('focus'))
   await tick()
-  assert.equal(w.account, null)
+  assert.equal(w.account, address('22'))
   assert.equal(w.restoring, false)
   assert.equal(w.choices.length, 1)
-  assert.equal(mm.calls.length, 0)
+  assert.deepEqual(mm.calls, ['eth_accounts', 'eth_chainId'])
 })
 
 test('an account event during connect cannot hide a failed network check', async t => {
@@ -243,4 +245,57 @@ test('an account event during connect cannot hide a failed network check', async
   refused = false
   await w.connect(undefined, 'browser')
   assert.equal(w.account, address('22'))
+})
+
+test('a previously connected injected wallet can wake after the initial wait', async t => {
+  storage(t, [['blohard.wallet.connected', 'true']])
+  const win = browserWindow(t), mm = remote(address('22'))
+  const w = new Wallet(undefined, 50, 5)
+  await new Promise(r => setTimeout(r, 15))
+  assert.equal(w.restoring, false)
+  mm.emit([address('22')])
+  win.ethereum = mm.provider
+  win.dispatchEvent(new Event('ethereum#initialized'))
+  await tick()
+  assert.equal(w.account, address('22'))
+  assert.deepEqual(mm.calls, ['eth_accounts', 'eth_chainId'])
+})
+
+test('a missed unlock rechecks only until the visible browser wallet answers with an account', async t => {
+  storage(t, [['blohard.wallet.connected', 'true']])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const win = browserWindow(t), mm = remote(address('22'))
+  const w = new Wallet(mm.provider, 50, 0)
+  await tick()
+  const reads = () => mm.calls.filter(m => m === 'eth_accounts').length
+  assert.equal(reads(), 1)
+  t.mock.timers.tick(1000)
+  await tick()
+  assert.equal(reads(), 2)
+  t.mock.timers.tick(14000)
+  await tick()
+  assert.equal(reads(), 2)
+  t.mock.timers.tick(1000)
+  await tick()
+  assert.equal(reads(), 3)
+  mm.emit([address('22')])
+  t.mock.timers.tick(60000)
+  await tick()
+  assert.equal(w.account, address('22'))
+  assert.equal(reads(), 3)
+  mm.emit([])
+  document.visibilityState = 'hidden'
+  win.dispatchEvent(new Event('focus'))
+  t.mock.timers.tick(60000)
+  await tick()
+  assert.equal(reads(), 3)
+  document.visibilityState = 'visible'
+  win.dispatchEvent(new Event('focus'))
+  await tick()
+  assert.equal(reads(), 4)
+  await w.disconnect()
+  t.mock.timers.tick(60000)
+  await tick()
+  assert.equal(reads(), 4)
+  assert.ok(!mm.calls.includes('eth_requestAccounts'))
 })

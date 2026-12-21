@@ -3,7 +3,7 @@ import { getAddress, numberToHex, type Address } from 'viem'
 import { chainLabel, publicRpcUrl, toViemChain } from './chains'
 import { isMobile } from './device'
 import { loadMobileWallet, mobileWallet } from './mobile-wallet'
-import { browserWallet, type BrowserWallet } from './browser-wallet'
+import { browserWallet, rememberTabAccount, tabAccount, type BrowserWallet } from './browser-wallet'
 import { WalletConnectionError } from './errors'
 import type { RemoteWallet, RemoteWalletKind, WalletChoice, WalletFactories } from './remote-wallet'
 import { sameAddress } from './format'
@@ -49,7 +49,7 @@ export class Wallet {
   is(address: string | null | undefined): boolean {
     return this.account !== null && !!address && sameAddress(this.account, address)
   }
-  /** Layout hint only. No account is restored until the wallet answers. */
+  /** Layout hint while looking for a wallet or checking its live account. */
   restoring = $state(false)
   /** A provider present at startup may already have permission even without a saved hint. */
   checkingAccount = $state(false)
@@ -82,6 +82,7 @@ export class Wallet {
   private injected: Eip1193Provider | undefined
   private browsers = $state.raw<BrowserWallet[]>([])
   private browserChoice: WalletChoice | undefined
+  private unlockTimer?: ReturnType<typeof setTimeout>
   /** Account events during connect must not hide an error from its network check. */
   private connecting = false
 
@@ -98,6 +99,12 @@ export class Wallet {
     /** What each remote choice is called; the host's connector names itself. */
     private names: Partial<Record<RemoteWalletKind, string>> = {},
   ) {
+    this.silent = provider === null
+    this.injected = provider ?? undefined
+    const saved = readJSON<RemoteWalletKind | null>(REMOTE_KEY, null)
+    const savedBrowser = readJSON<string | null>(BROWSER_KEY, null)
+    if (this.silent) return
+
     // A change made inside the extension does not always reach the page as
     // an event: a wallet may not announce an account it connected from its
     // own connected-sites screen, and with several wallets installed one
@@ -105,18 +112,17 @@ export class Wallet {
     // whenever the reader comes back to it, which is when they have just
     // been in the wallet.
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', () => void this.resync())
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void this.resync()
-      })
+      const resume = () => {
+        this.stopUnlockCheck()
+        if (document.visibilityState !== 'visible') return
+        if (savedBrowser && !saved && !this.provider && !this.busy && !this.disconnected) {
+          window.dispatchEvent(new Event('eip6963:requestProvider'))
+        } else void this.resync()
+      }
+      window.addEventListener('focus', resume)
+      document.addEventListener('visibilitychange', resume)
     }
-    this.silent = provider === null
-    this.injected = provider ?? undefined
-    const saved = readJSON<RemoteWalletKind | null>(REMOTE_KEY, null)
-    const savedBrowser = readJSON<string | null>(BROWSER_KEY, null)
-    if (this.silent) {
-      // Nothing to restore, wait for or listen to.
-    } else if ((saved === 'mobile' || saved === 'coinbase') && factories[saved] && !this.disconnected) {
+    if ((saved === 'mobile' || saved === 'coinbase') && factories[saved] && !this.disconnected) {
       this.restoring = true
       const seen = this.generation
       void this.loadRemote(saved).then(remote => {
@@ -132,9 +138,9 @@ export class Wallet {
       this.checkingAccount = !this.disconnected
       void this.adopt(provider).finally(() => { this.checkingAccount = false })
     } else if (typeof window !== 'undefined') {
-      void this.awaitLateProvider(lateProviderMs)
+      this.awaitLateProvider(lateProviderMs)
     }
-    if (typeof window !== 'undefined' && !this.silent) this.discover(saved ? null : savedBrowser, lateProviderMs)
+    if (typeof window !== 'undefined') this.discover(saved ? null : savedBrowser, lateProviderMs)
   }
 
   /** The injected provider, chosen or found on the page; a silent page has none. */
@@ -147,8 +153,8 @@ export class Wallet {
   private discover(saved: string | null, waitMs: number): void {
     const seen = this.generation
     let restore = !!saved && !this.disconnected
+    // A waking extension may first announce itself after the loading hint expires.
     const timer = restore ? setTimeout(() => {
-      restore = false
       if (this.generation === seen) this.restoring = false
     }, waitMs) : undefined
     window.addEventListener('eip6963:announceProvider', event => {
@@ -174,6 +180,7 @@ export class Wallet {
   /** Take the wallet's provider, listen to it, and read the account once without prompting. */
   private adopt(p: Eip1193Provider): Promise<boolean> {
     if (this.provider === p) return this.resync()
+    this.stopUnlockCheck()
     this.generation++
     this.provider = p
     this.account = null
@@ -186,7 +193,9 @@ export class Wallet {
         if (this.provider !== p) return
         const list = accounts as string[]
         this.generation++
-        if (!this.disconnected && !this.connecting && list.length) this.setAccount(getAddress(list[0]))
+        if (this.disconnected || this.connecting) return
+        if (list.length) this.setAccount(getAddress(list[0]))
+        else this.checkForUnlock()
       })
       p.on('chainChanged', (id) => {
         if (this.provider !== p) return
@@ -196,46 +205,52 @@ export class Wallet {
       })
     }
     this.restoring = !this.disconnected && readJSON<unknown>(CONNECTED_KEY, false) === true
-    const timer = this.restoring ? setTimeout(() => { this.restoring = false }, this.restoreTimeoutMs) : undefined
-    const read = this.resync().finally(() => { clearTimeout(timer); this.restoring = false })
+    const restoreBrowser = this.restoring && !this.busy && !this.remote
     let limit: ReturnType<typeof setTimeout> | undefined
     return Promise.race([
-      read,
+      this.resync(),
       new Promise<boolean>((resolve) => { limit = setTimeout(() => resolve(false), this.restoreTimeoutMs) }),
-    ]).finally(() => clearTimeout(limit))
+    ]).finally(() => {
+      clearTimeout(limit)
+      if (this.provider !== p) return
+      this.restoring = false
+      // Prefer a live answer. This fallback never grants signing access.
+      if (restoreBrowser && !this.account && !this.busy && !this.disconnected) {
+        this.account = tabAccount(this.browserRdns)
+      }
+    })
   }
 
   /**
-   * MetaMask announces a provider it injects late with `ethereum#initialized`;
-   * other wallets just set `window.ethereum`. Either is adopted if it appears
-   * within `ms`; otherwise the page has no wallet.
+   * MetaMask announces late injection with `ethereum#initialized`. Other
+   * wallets just set `window.ethereum`. Stop polling after the initial wait,
+   * but a previously connected tab can still hear the event or regain focus.
    */
-  private awaitLateProvider(ms: number): Promise<boolean> {
-    // A reader who was connected is shown "connecting" while the wallet appears.
+  private awaitLateProvider(ms: number): void {
+    const seen = this.generation
     this.restoring = !this.disconnected && readJSON<unknown>(CONNECTED_KEY, false) === true
-    return new Promise<boolean>((resolve) => {
-      let done = false
-      const finish = (p: Eip1193Provider | undefined) => {
-        if (done) return
-        done = true
-        clearInterval(poll)
-        clearTimeout(timer)
-        window.removeEventListener('ethereum#initialized', found)
-        if (this.provider) resolve(true)
-        else if (p && !this.busy) {
-          this.injected = p
-          void this.adopt(p).then(resolve)
-        }
-        else {
-          this.restoring = false
-          resolve(true)
-        }
-      }
-      const found = () => finish(window.ethereum)
-      window.addEventListener('ethereum#initialized', found, { once: true })
-      const poll = setInterval(() => { if (window.ethereum) found() }, 100)
-      const timer = setTimeout(() => finish(window.ethereum), ms)
-    })
+    const stop = () => {
+      clearInterval(poll)
+      clearTimeout(timer)
+      window.removeEventListener('ethereum#initialized', found)
+      window.removeEventListener('focus', found)
+    }
+    const found = () => {
+      if (this.generation !== seen || this.busy || this.provider) return stop()
+      if (!window.ethereum) return
+      stop()
+      this.injected = window.ethereum
+      void this.adopt(window.ethereum)
+    }
+    const poll = setInterval(found, 100)
+    const timer = setTimeout(() => {
+      clearInterval(poll)
+      if (window.ethereum || this.generation !== seen) return found()
+      if (!this.restoring) stop()
+      this.restoring = false
+    }, ms)
+    window.addEventListener('ethereum#initialized', found)
+    if (this.restoring) window.addEventListener('focus', found)
   }
 
   private arrivals = new Set<() => void>()
@@ -245,10 +260,33 @@ export class Wallet {
     return () => { this.arrivals.delete(listener) }
   }
 
+  private get browserRdns(): string | null {
+    return this.browsers.find(b => b.id === this.browserChoice)?.rdns ?? null
+  }
+
+  private stopUnlockCheck(): void {
+    clearTimeout(this.unlockTimer)
+    this.unlockTimer = undefined
+  }
+
+  // Focus can precede unlock, and an extension can miss accountsChanged.
+  // Retry once promptly, then only occasionally while still locked and visible.
+  private checkForUnlock(): void {
+    if (this.remote || this.disconnected || typeof document === 'undefined' || document.visibilityState !== 'visible' ||
+        (!this.account && readJSON<unknown>(CONNECTED_KEY, false) !== true)) return
+    const delay = this.unlockTimer === undefined ? 1_000 : 15_000
+    clearTimeout(this.unlockTimer)
+    this.unlockTimer = setTimeout(() => {
+      if (document.visibilityState === 'visible') void this.resync()
+    }, delay)
+  }
+
   private setAccount(account: Address | null): void {
+    this.stopUnlockCheck()
     const arrived = account !== null && this.account === null
     this.account = account
     this.restoring = false
+    rememberTabAccount(this.browserRdns, this.remote ? null : account)
     writeJSON(CONNECTED_KEY, account !== null)
     if (arrived) for (const listener of this.arrivals) listener()
   }
@@ -332,6 +370,7 @@ export class Wallet {
 
   private async readCurrent(p: Eip1193Provider): Promise<void> {
     const seen = ++this.generation
+    let confirmed = false
     try {
       // Neither answer depends on the other, so the wallet is asked both at once.
       const request = async (method: string) => p.request({ method })
@@ -349,13 +388,18 @@ export class Wallet {
       if (seen !== this.generation || this.busy || p !== this.provider) return
       // Empty accounts can mean a locked wallet or revoked access. Keep the
       // browsing identity; only an explicit disconnect forgets it in this tab.
-      if (accounts.length) this.setAccount(getAddress(accounts[0]))
+      if (accounts.length) {
+        this.setAccount(getAddress(accounts[0]))
+        confirmed = true
+      }
       if (chainId !== this.chainId) {
         this.chainId = chainId
         this.rpcHealthy = null
       }
     } catch {
       // A wallet that will not answer right now keeps what the page has.
+    } finally {
+      if (!confirmed && p === this.provider && !this.busy && (seen === this.generation || !this.account)) this.checkForUnlock()
     }
   }
 

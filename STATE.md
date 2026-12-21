@@ -84,9 +84,10 @@ name. Selection uses that exact provider, not whichever wallet last overwrote
 Announcements are deduplicated and bounded to 32 providers; names are bounded
 plain text, and wallet icons are neither fetched nor rendered. The selected
 browser wallet's reverse-domain identifier is saved as a preference, never proof
-of identity. Reload waits up to three seconds for that wallet; a missing or
-ambiguous match requires an explicit choice instead of adopting another wallet.
-Late announcements cannot replace an explicit choice or undo a disconnect.
+of identity. The startup indicator waits up to three seconds for that wallet.
+A unique match can still restore later. A missing or ambiguous match never
+selects another provider. Late announcements cannot replace an explicit choice
+or undo a disconnect.
 Full pages also offer Coinbase Wallet's hosted passkey flow and, on a phone, the
 wallet app connector the host serves (`mobile-wallet.ts`). Connection errors
 distinguish account access from the subsequent network check and retain the
@@ -100,8 +101,12 @@ An empty account list (wallet lock or revoked access) keeps the last verified
 account for browsing in the open tab. It grants no signing permission: each
 wallet action rechecks access, requests it only on that action if missing, and
 stops if a different account is selected. Signing checks live access again.
-The browsing address is not persisted across reloads. Explicit disconnect clears
-it, closes the chosen SDK session and prevents silent restoration.
+For a browser wallet, session storage keeps the last confirmed address in
+this tab across reloads and browser discards. A live answer takes priority.
+Only the matching browser wallet can use the saved address for browsing, so the
+profile and notifications may stay visible while locked. A remote wallet still
+restores through its own SDK. Explicit disconnect clears the tab address,
+closes the chosen SDK session and prevents silent restoration.
 Initialization stays shared after a timeout, but late results cannot select a wallet.
 SDK analytics are disabled, and RPC configuration uses only public URLs.
 
@@ -109,6 +114,9 @@ Silent wallet checks share one flight per provider. The caller's wait is bounded
 but the flight stays owned until all provider reads finish: EIP-1193 cannot cancel
 those reads. Later focus events reuse that wait, even after timeout. Wallet events
 and explicit prompts remain independent; generation checks reject stale answers.
+Focus can precede unlock. If a previously connected browser wallet gives no
+account, a visible page silently checks again after one second, then every
+15 seconds until an account arrives. Hiding the page stops the timer.
 
 Cached `MessageRecord` values contain immutable fields only. `RecordImage`
 adds the mutable gates and count from a particular host snapshot. Cached reads

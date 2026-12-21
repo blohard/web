@@ -1,3 +1,4 @@
+import { getAddress, type Address } from 'viem'
 import type { Eip1193Provider } from './types'
 
 export type BrowserWallet = {
@@ -20,5 +21,33 @@ export function browserWallet(detail: unknown): BrowserWallet | undefined {
   } catch {
     // Malformed events or throwing accessors must not break discovery.
     return
+  }
+}
+
+// Only the browsing address belongs to this tab. Match the chosen wallet's
+// preference across reloads, since the announcement UUID can change.
+const TAB_ACCOUNT = 'blohard.wallet.tabAccount'
+
+export function tabAccount(rdns: string | null): Address | null {
+  try {
+    // A new window can receive a copy of its opener's session storage.
+    // Drop that copy so a later reload there cannot pick it up either.
+    if (window.opener && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type === 'navigate') {
+      sessionStorage.removeItem(TAB_ACCOUNT)
+      return null
+    }
+    const saved = JSON.parse(sessionStorage.getItem(TAB_ACCOUNT) ?? 'null')
+    return saved?.rdns === rdns && typeof saved.account === 'string' ? getAddress(saved.account) : null
+  } catch {
+    return null
+  }
+}
+
+export function rememberTabAccount(rdns: string | null, account: Address | null): void {
+  try {
+    if (account) sessionStorage.setItem(TAB_ACCOUNT, JSON.stringify({ rdns, account }))
+    else sessionStorage.removeItem(TAB_ACCOUNT)
+  } catch {
+    // Browsing still works in memory when tab storage is unavailable.
   }
 }

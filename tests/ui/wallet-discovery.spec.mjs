@@ -1,11 +1,11 @@
-import { test, expect, author, stranger } from './host.mjs'
+import { test, expect, author, stranger, fulfill } from './host.mjs'
 
 async function wallets(page) {
   await page.addInitScript(({ author, stranger }) => {
     const calls = [], listeners = new Map()
     window.walletTest = { calls, fail: null, announcements: 0,
       lock() { localStorage.removeItem('test.MetaMask'); for (const fn of listeners.get('MetaMask:accountsChanged') ?? []) fn([]) },
-      unlock() { localStorage.setItem('test.MetaMask', 'yes'); for (const fn of listeners.get('MetaMask:accountsChanged') ?? []) fn([author]) },
+      unlock() { localStorage.setItem('test.MetaMask', author); for (const fn of listeners.get('MetaMask:accountsChanged') ?? []) fn([author]) },
     }
     function provider(name, who) {
       return {
@@ -14,9 +14,12 @@ async function wallets(page) {
         async request({ method }) {
           calls.push(`${name}:${method}`)
           if (name === 'MetaMask' && window.walletTest.fail === method) throw Object.assign(new Error('unauthorized'), { code: 4100 })
-          if (method === 'eth_accounts') return localStorage.getItem(`test.${name}`) ? [who] : []
+          if (method === 'eth_accounts') {
+            const account = localStorage.getItem(`test.${name}`)
+            return account ? [account] : []
+          }
           if (method === 'eth_requestAccounts') {
-            localStorage.setItem(`test.${name}`, 'yes')
+            localStorage.setItem(`test.${name}`, who)
             for (const fn of listeners.get(`${name}:accountsChanged`) ?? []) fn([who])
             return [who]
           }
@@ -116,4 +119,59 @@ test('MetaMask lock keeps the composer and browsing account until explicit disco
   await page.evaluate(() => window.walletTest.unlock())
   await expect(page.getByRole('button', { name: /connect a wallet/ })).toBeVisible()
   await expect(composer).toHaveCount(0)
+})
+
+async function lockedReload(page, host) {
+  host.post(1, 'read while locked')
+  await wallets(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: /connect a wallet/ }).click()
+  await page.getByRole('button', { name: /MetaMask · browser wallet/ }).click()
+  await expect(page.locator('.wallet .account')).toHaveAttribute('title', author)
+  await page.evaluate(() => window.walletTest.lock())
+  await page.reload()
+}
+
+test('a locked reload keeps browsing in this tab only, and disconnect forgets it', async ({ page, host }) => {
+  await lockedReload(page, host)
+  await expect(page.locator('.wallet .account')).toHaveAttribute('title', author)
+  await expect(page.getByRole('textbox')).toBeVisible()
+  expect(await page.evaluate(() => window.walletTest.calls)).not.toContain('MetaMask:eth_requestAccounts')
+  expect(await page.evaluate(() => window.walletTest.calls)).not.toContain('Other:eth_accounts')
+
+  // A new window can inherit a copy of the opener's session storage.
+  const opened = page.waitForEvent('popup')
+  await page.evaluate(() => { window.open('about:blank', '_blank') })
+  const fresh = await opened
+  try {
+    await wallets(fresh)
+    await fresh.route('**/api/**', async route => fulfill(route, await host.answer(route.request())))
+    await fresh.route('https://**', route => route.abort())
+    await fresh.goto('/')
+    await expect(fresh.locator('.wallet button', { hasText: 'connect wallet' })).toBeEnabled()
+    await fresh.reload()
+    await expect(fresh.locator('.wallet button', { hasText: 'connect wallet' })).toBeEnabled()
+  } finally { await fresh.close() }
+
+  // A saved address alone cannot authorize an action.
+  await page.evaluate(() => { window.walletTest.fail = 'eth_requestAccounts' })
+  await page.getByRole('textbox').fill('locked after reload')
+  await page.getByRole('button', { name: '[ post ]', exact: true }).click()
+  await expect(page.locator('.composer .err')).toBeVisible()
+  expect(await page.evaluate(() => window.walletTest.calls)).toContain('MetaMask:eth_requestAccounts')
+  await page.locator('.wallet-disconnect').click()
+  await page.reload()
+  await page.evaluate(() => { window.walletTest.unlock(); window.dispatchEvent(new Event('focus')) })
+  await expect(page.locator('.wallet button', { hasText: 'connect wallet' })).toBeEnabled()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+test('an unlock just after focus without an account event picks up the live account', async ({ page, host }) => {
+  await lockedReload(page, host)
+  await expect(page.locator('.wallet .account')).toHaveAttribute('title', author)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  // Focus has already returned an empty account list. Skip accountsChanged.
+  await page.evaluate(who => localStorage.setItem('test.MetaMask', who), stranger)
+  await expect(page.locator('.wallet .account')).toHaveAttribute('title', stranger)
+  expect(await page.evaluate(() => window.walletTest.calls)).not.toContain('MetaMask:eth_requestAccounts')
 })
