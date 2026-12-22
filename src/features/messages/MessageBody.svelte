@@ -9,7 +9,7 @@
   import { shortAddress } from '../../lib/format'
   import { names } from '../../lib/names.svelte'
   import { href, router } from '../navigation/router.svelte'
-  import { hydrateRecords } from './record-images'
+  import { hydrateRecords, inCuratedStream } from './record-images'
   import { firstDisplay } from '../../shared/post-list.svelte'
   import type { Quote } from '../../lib/reference-syntax'
   import BodyPreview from './BodyPreview.svelte'
@@ -30,13 +30,14 @@
     record?: Snippet<[Extract<TextSegment, { kind: 'record' }>]>
   } = $props()
 
+  const curatedStream = inCuratedStream()
   let pendingPictures = $state(0)
   firstDisplay(() => pendingPictures === 0)
   function pictures(root: HTMLElement) {
     return hydrateRecords(root, () => {
       untrack(() => pendingPictures++)
       return () => { untrack(() => pendingPictures--) }
-    })
+    }, curatedStream)
   }
 
   const text = $derived(body.kind === 'text' ? body.text : '')

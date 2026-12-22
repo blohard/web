@@ -19,6 +19,7 @@
   import { router, type HomeRequest } from '../navigation/router.svelte'
   import type { ChainInfo } from '../../lib/types'
   import Empty from '../../shared/Empty.svelte'
+  import { enableCuratedPictures } from '../messages/record-images'
   import ConversationRow from './ConversationRow.svelte'
   import Retained from '../../shared/Retained.svelte'
   import PostListRow from '../../shared/PostListRow.svelte'
@@ -30,6 +31,8 @@
   // Data reloads include local actions; only reader refreshes advance refreshRevision.
   // `waited` is the opening's wait when a step before the stream, such as reading the keyring, already started it.
   let { chain, filter, emptyMessage, reloadRevision = 0, refreshRevision = 0, restorePosition = true, topRequest = null, waited, onsettled, onactivitychange }: { chain: ChainInfo; filter: Filter; emptyMessage?: string; reloadRevision?: number; refreshRevision?: number; restorePosition?: boolean; topRequest?: HomeRequest | null; waited?: () => boolean; onsettled?: (reloadRevision: number, ok: boolean) => void; onactivitychange?: (changed: boolean) => void } = $props()
+  // Home mounts a new feed for each tab.
+  if (untrack(() => chain.curated && filter.kind === 'timeline' && filter.curatedOnly)) enableCuratedPictures()
   // Each stream's place in the visit this feed opened in, shared with its page's other tabs.
   const visit = untrack(() => router.visit)
   const place = visitPlace()

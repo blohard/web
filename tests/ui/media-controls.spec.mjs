@@ -1,4 +1,66 @@
-import { test, expect, card } from './host.mjs'
+import { test, expect, card, stranger } from './host.mjs'
+
+async function pictureRecord(page, host) {
+  const image = await page.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1])
+  const bytes = Buffer.from(image, 'base64')
+  const hash = host.record(Buffer.concat([Buffer.from('version/1 image/png\n'), bytes]))
+  return { hash, bytes }
+}
+
+test('Curated opens a listed author\'s pictures and external thumbnails without a follow', async ({ page, host }) => {
+  const { hash, bytes } = await pictureRecord(page, host)
+  const text = `![landscape](record:${hash})\nhttps://example.org/article`
+  host.policy([stranger])
+  host.post(1, text, { who: stranger })
+  host.post(2, text, { parent: 1, who: '0x' + '44'.repeat(20) })
+  await page.route('**/api/status', async route => {
+    const status = await (await host.answer(route.request())).json()
+    status.gateway.link_previews = true
+    await route.fulfill({ json: status })
+  })
+  const thumbnail = 'https://images.example.org/thumbnail.png'
+  await page.route('**/api/link-preview?**', route => route.fulfill({ json: {
+    preview: { title: 'A link card', description: 'An article', image: thumbnail },
+  } }))
+  const referrers = []
+  await page.route(thumbnail, route => {
+    referrers.push(route.request().headers().referer)
+    return route.fulfill({ contentType: 'image/png', body: bytes })
+  })
+
+  async function collapsed(post) {
+    await expect(post.getByRole('button', { name: 'show picture' })).toBeVisible()
+    await expect(post.getByRole('button', { name: 'show image' })).toBeVisible()
+    await expect(post.locator('.rec-image-stage img, .link-preview img')).toHaveCount(0)
+  }
+  await page.goto('/')
+  await page.getByRole('button', { name: '[ everyone ]', exact: true }).click()
+  const post = card(page, 1)
+  await collapsed(post)
+  expect(referrers).toEqual([])
+  await page.getByRole('button', { name: '[ curated ]', exact: true }).click()
+  await expect(post.locator('.rec-image-stage img')).toBeVisible()
+  await expect(post.locator('.link-preview img')).toBeVisible()
+  await expect.poll(() => referrers).toEqual([undefined])
+  await post.getByRole('button', { name: '1 reply', exact: true }).click()
+  await collapsed(card(page, 2))
+  await post.getByRole('link', { name: 'open post #1', exact: true }).click()
+  await expect(page).toHaveURL(/\/p\/84532\/1$/)
+  await collapsed(post)
+})
+
+test('Curated checks the author of each quoted picture', async ({ page, host }) => {
+  const { hash } = await pictureRecord(page, host)
+  host.policy([stranger])
+  host.post(1, `![listed](record:${hash})`, { who: stranger })
+  host.post(2, `![unlisted](record:${hash})`, { who: '0x' + '44'.repeat(20) })
+  host.post(3, 'https://blohard.social/p/84532/1', { who: stranger })
+  host.post(4, 'https://blohard.social/p/84532/2', { who: stranger })
+  await page.goto('/')
+  await page.getByRole('button', { name: '[ curated ]', exact: true }).click()
+  await expect(card(page, 3).locator('.quote .rec-image-stage img')).toBeVisible()
+  await expect(card(page, 4).locator('.quote').getByRole('button', { name: 'show picture' })).toBeVisible()
+})
 
 for (const touch of [false, true]) test.describe(touch ? 'touch media controls' : 'mouse media controls', () => {
   test.use({ hasTouch: touch, viewport: { width: touch ? 390 : 1100, height: 900 } })
@@ -61,8 +123,7 @@ for (const touch of [false, true]) test.describe(touch ? 'touch media controls' 
 })
 
 test('a full-size picture closes with Escape and when Back leaves its post', async ({ page, host }) => {
-  const image = await page.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1])
-  const hash = host.record(Buffer.concat([Buffer.from('version/1 image/png\n'), Buffer.from(image, 'base64')]))
+  const { hash } = await pictureRecord(page, host)
   host.post(1, `A picture\n![landscape](record:${hash})`)
   await page.goto('/')
   await card(page, 1).getByRole('link', { name: 'open post #1', exact: true }).click()

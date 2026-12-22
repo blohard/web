@@ -13,9 +13,13 @@ guarantees the design intends.
 - Hash every fetched record and compare before parsing. Show a mismatch as an error, never as text.
 - Render body text as escaped text nodes with the bounded formatting of the spec's message text (SPEC §6), never by inserting
   supplied HTML. Links open in a new tab with `rel="noopener noreferrer"`.
-- Body media must not fetch third-party resources without asking. Name-record avatars and link
-  thumbnails on the reader's own posts or posts by followed authors are explicit exceptions.
-  Record attachments come from content hosts and follow the image-display rules.
+- Body media must not fetch third-party resources without asking, except for name-record avatars
+  and the link thumbnails below. Record attachments come from content hosts.
+- Open attached pictures and external link thumbnails automatically for the reader's own posts
+  and authors they follow. In the Curated stream only, also open them for authors on the host's
+  curated list. Check each reply, context post and quote against its own author. Other pictures
+  and external thumbnails wait for a press. The browser requests external thumbnails directly
+  from the image server, which sees the reader's IP address. Send no referrer.
 
 **Posting is transaction first.**
 1. Compute the record hash locally and show it. That hash is what the wallet signs.
@@ -394,6 +398,6 @@ these rules:
   gateway may perform these checks and return the verified name, so a browser need not resolve names
   itself.
 - An **avatar** from the name's records may be fetched and shown without asking, because the owner
-  chose it for exactly that purpose. Link thumbnails have the separate consent rules for references (SPEC §7). A
-  client keeps a local copy so it happens once per device, and falls back to a deterministic picture
-  derived from the address.
+  chose it for exactly that purpose. A client keeps a local copy so it happens once per device,
+  and falls back to a deterministic picture derived from the address. Link thumbnails follow
+  the separate media rules at the start of this document.

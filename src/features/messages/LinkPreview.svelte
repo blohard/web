@@ -4,10 +4,11 @@
   import Loading from '../../shared/Loading.svelte'
   import { Resource } from '../../shared/resource.svelte'
   import { PreviewQueueFull, linkPreviews, type PreviewLink, type PreviewPost } from './link-preview'
-  import { opensPictures } from './record-images'
+  import { inCuratedStream, opensPictures } from './record-images'
 
   let { link, post, author, fallback }: { link: PreviewLink; post?: PreviewPost; author: string; fallback?: Snippet<[boolean]> } = $props()
   const listed = inPostList()
+  const curatedStream = inCuratedStream()
   const url = $derived(link.url)
   const metadata = new Resource<Awaited<ReturnType<typeof linkPreviews.read>>>()
   const destination = $derived(new URL(url))
@@ -15,7 +16,7 @@
   let chosen = $state<boolean | null>(null)
   let failedImage = $state(false)
   let loadedImage = $state(false)
-  const open = $derived(chosen ?? (!!link.localPath || opensPictures(author)))
+  const open = $derived(chosen ?? (!!link.localPath || opensPictures(author, curatedStream)))
   const value = $derived(metadata.value(url))
   // A fast miss leaves just the original post. Give the lookup a small head
   // start in parallel with the other rows, never the full network timeout.

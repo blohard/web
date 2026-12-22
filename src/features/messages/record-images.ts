@@ -1,15 +1,27 @@
 // Fill the text renderer's `record:` placeholders with verified images.
-// Pictures wait for a click unless the reader wrote or follows their author.
 // Other records stay as inert labels; this client does not download them
 // (the protocol spec §6).
+import { hasContext, setContext } from 'svelte'
 import type { Hex } from 'viem'
 import { fetchContent, type Anchor } from '../../lib/store'
 import { decode, isInlineImage } from '../../lib/envelope'
 import { follows } from '../../lib/follows.svelte'
+import { host } from '../../lib/host.svelte'
 import { fmtBytes, shortHex } from '../../lib/format'
 import { modal } from '../../shared/modal'
 import { Slots } from '../../shared/slots'
 import { wallet } from '../../lib/wallet.svelte'
+
+// Scope the extra permission to this feed, including its nested replies and quotes.
+const CURATED_STREAM = Symbol('curated stream')
+export const enableCuratedPictures = () => setContext(CURATED_STREAM, true)
+export const inCuratedStream = () => hasContext(CURATED_STREAM)
+
+/** Context posts and replies in Curated can be by unlisted authors. Check each picture's own author. */
+export function opensPictures(author: string | undefined, curatedStream: boolean): boolean {
+  if (!author) return false
+  return follows.has(author) || wallet.is(author) || (curatedStream && host.curated(author))
+}
 
 // Limit automatic downloads across the page so a long stream does not
 // time them out on a slow link. A picture that leaves gives up its place.
@@ -20,12 +32,12 @@ const leaving = new WeakMap<HTMLElement, AbortController>()
 
 /**
  * Resolve every `[data-record]` placeholder under `root`. Safe to call
- * repeatedly; as an attachment (`{@attach hydrateRecords}`) it re-runs when a
- * store it reads changes: the follow list, the connected account. The cleanup
- * it returns runs for a re-run too; only a body gone from the page stops its
- * pictures' downloads. `begin` tracks a load until decoding, failure or cancellation.
+ * repeatedly. The attachment can re-run when follows, the connected account
+ * or the host's curated list change. Cleanup runs on each re-run, but only a
+ * body leaving the page stops its downloads. `begin` tracks a load until
+ * decoding, failure or cancellation.
  */
-export function hydrateRecords(root: HTMLElement, begin?: () => () => void): () => void {
+export function hydrateRecords(root: HTMLElement, begin?: () => () => void, curatedStream = false): () => void {
   let left = leaving.get(root)
   if (!left) {
     left = new AbortController()
@@ -33,10 +45,11 @@ export function hydrateRecords(root: HTMLElement, begin?: () => () => void): () 
   }
   const signal = left.signal
   const anchor = anchorOf(root)
-  const open = opensPictures(root.dataset.author)
+  let open: boolean | undefined
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-record]'))) {
     if (el.dataset.hydrating) continue
     el.dataset.hydrating = '1'
+    open ??= opensPictures(root.dataset.author, curatedStream)
     hydrate(el, anchor, open, signal, begin)
   }
   return () => queueMicrotask(() => {
@@ -54,12 +67,6 @@ export function hydrateRecords(root: HTMLElement, begin?: () => () => void): () 
 function anchorOf(root: HTMLElement): Anchor | undefined {
   const { chain, message } = root.dataset
   return chain && message ? { chainId: Number(chain), messageId: BigInt(message) } : undefined
-}
-
-/** Pictures open on their own in the reader's own posts and in posts by authors the reader follows. */
-export function opensPictures(author: string | undefined): boolean {
-  if (!author) return false
-  return follows.has(author) || wallet.is(author)
 }
 
 function hydrate(el: HTMLElement, anchor: Anchor | undefined, open: boolean, signal: AbortSignal, begin?: () => () => void): void {
