@@ -104,6 +104,35 @@ for (const width of [1100, 390]) test.describe(`layout at ${width}px`, () => {
     } finally { release.resolve() }
   })
 
+  test('a leading picture fits the post and quote, while long text stays clipped', async ({ page, host }) => {
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 48; canvas.height = 400
+      return canvas.toDataURL('image/png').split(',')[1]
+    })
+    const hash = host.record(Buffer.concat([Buffer.from('version/1 image/png\n'), Buffer.from(png, 'base64')]))
+    const picture = `![whale](record:${hash})`
+    const original = host.post(1, picture)
+    host.post(2, `post://84532/1?commit=${original.commitment}`)
+    host.post(3, `Whale\n${picture}\n${'more text\n'.repeat(30)}`)
+    host.post(4, `${'intro\n'.repeat(9)}${picture}`)
+    await page.goto('/')
+    for (const id of [1, 2, 3, 4]) {
+      const post = card(page, id)
+      const img = post.locator('img.zoomable')
+      await expect(img).toBeAttached()
+      await img.evaluate(node => node.decode())
+      await frames(page)
+      const bottom = await img.evaluate(node => {
+        const preview = node.closest('.preview')
+        return preview.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom
+      })
+      if (id === 4) expect(bottom).toBeLessThan(0)
+      else expect(bottom).toBeGreaterThanOrEqual(0)
+      await expect(post.locator('.read-full')).toHaveCount(id >= 3 ? 1 : 0)
+    }
+  })
+
   test('notification reply context wraps long URLs inside its column', async ({ page, host }) => {
     const url = `https://basescan.org/tx/0x${'a'.repeat(64)}`
     host.post(1, `Another token burn: ${url}`)

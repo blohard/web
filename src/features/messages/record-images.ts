@@ -10,6 +10,8 @@ import { fmtBytes, shortHex } from '../../lib/format'
 import { modal } from '../../shared/modal'
 import { Slots } from '../../shared/slots'
 import { wallet } from '../../lib/wallet.svelte'
+import type { Visit } from '../navigation/visits'
+import { pictureChoice } from '../navigation/visit-pictures'
 
 // Curated opens pictures throughout the stream, including unlisted parents, replies and quotes.
 const CURATED_STREAM = Symbol('curated stream')
@@ -34,7 +36,7 @@ const leaving = new WeakMap<HTMLElement, AbortController>()
  * body leaving the page stops its downloads. `begin` tracks a load until
  * decoding, failure or cancellation.
  */
-export function hydrateRecords(root: HTMLElement, begin?: () => () => void, curatedStream = false): () => void {
+export function hydrateRecords(root: HTMLElement, begin?: () => () => void, curatedStream = false, visit?: Visit): () => void {
   let left = leaving.get(root)
   if (!left) {
     left = new AbortController()
@@ -46,8 +48,14 @@ export function hydrateRecords(root: HTMLElement, begin?: () => () => void, cura
   for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-record]'))) {
     if (el.dataset.hydrating) continue
     el.dataset.hydrating = '1'
+    const hash = el.dataset.record as Hex
+    if (!el.classList.contains('rec-image')) {
+      attachmentStub(el, hash)
+      continue
+    }
     open ??= opensPictures(root.dataset.author, curatedStream)
-    hydrate(el, anchor, open, signal, begin)
+    const choice = visit && anchor ? pictureChoice(visit, curatedStream, `${anchor.chainId}/${anchor.messageId}/${hash}`) : undefined
+    imageToggle(el, hash, anchor, open, signal, begin, choice)
   }
   return () => queueMicrotask(() => {
     if (root.isConnected) return
@@ -64,12 +72,6 @@ export function hydrateRecords(root: HTMLElement, begin?: () => () => void, cura
 function anchorOf(root: HTMLElement): Anchor | undefined {
   const { chain, message } = root.dataset
   return chain && message ? { chainId: Number(chain), messageId: BigInt(message) } : undefined
-}
-
-function hydrate(el: HTMLElement, anchor: Anchor | undefined, open: boolean, signal: AbortSignal, begin?: () => () => void): void {
-  const hash = el.dataset.record as Hex
-  if (el.classList.contains('rec-image')) imageToggle(el, hash, anchor, open, signal, begin)
-  else attachmentStub(el, hash)
 }
 
 /**
@@ -99,7 +101,8 @@ function attachmentStub(el: HTMLElement, hash: Hex) {
  * previews; auto-loaded pictures leave streams compact. A record that turns
  * out not to be an image is left unopened, like any other non-image record.
  */
-function imageToggle(el: HTMLElement, hash: Hex, anchor: Anchor | undefined, open: boolean, signal: AbortSignal, begin?: () => () => void) {
+function imageToggle(el: HTMLElement, hash: Hex, anchor: Anchor | undefined, open: boolean, signal: AbortSignal,
+  begin?: () => () => void, choice?: ReturnType<typeof pictureChoice>) {
   const alt = el.dataset.alt || 'image'
   const box = document.createElement('div')
   box.className = 'rec-image-box'
@@ -147,7 +150,7 @@ function imageToggle(el: HTMLElement, hash: Hex, anchor: Anchor | undefined, ope
     const finish = begin?.()
     try {
       loading = true
-      pressed = byReader
+      pressed = byReader || !!choice?.byReader
       frame.hidden = false
       frame.textContent = 'loading picture…'
       box.dataset.openedPicture = String(pressed)
@@ -237,8 +240,13 @@ function imageToggle(el: HTMLElement, hash: Hex, anchor: Anchor | undefined, ope
       finish?.()
     }
   }
-  button.onclick = () => void toggle(true)
-  if (open) void toggle()
+  if (choice) signal.addEventListener('abort', choice.mount(() => !frame.hidden && !!img), { once: true })
+  button.onclick = () => {
+    choice?.choose(!img || !!frame.hidden)
+    void toggle(true)
+  }
+  // Restored pictures still use the automatic download slots.
+  if (choice?.open ?? open) void toggle()
 }
 
 /**

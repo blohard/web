@@ -9,7 +9,7 @@
 </script>
 
 {#if href || expandable}
-  <div class="preview" class:expanded class:clipped style={`--preview-lines: ${lines}`} use:bodyPreview={(value) => { clipped = value }}>
+  <div class="preview" class:compact={lines === 2} class:expanded class:clipped style={`--preview-lines: ${lines}`} use:bodyPreview={(value) => { clipped = value }}>
     <div class="preview-content">{@render children()}</div>
   </div>
   {#if clipped && !expanded}
@@ -24,7 +24,7 @@
 {/if}
 
 <style>
-  .preview { max-height: calc(var(--preview-lines) * 1lh); overflow: clip; }
+  .preview { max-height: max(calc(var(--preview-lines) * 1lh), var(--picture-end, 0px)); overflow: clip; }
   .preview-content { display: flow-root; }
   .clipped { mask-image: linear-gradient(#000 calc(100% - 1lh), transparent); }
   .clipped:focus-within { mask-image: none; }

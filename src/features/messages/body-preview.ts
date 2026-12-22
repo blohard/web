@@ -30,10 +30,25 @@ export function bodyPreview(node: HTMLElement, onOverflow: (clipped: boolean) =>
   let hidden = new Set<HTMLElement>()
   let frame = 0
   let previous: boolean | undefined
+  let pictureEnd = 0
   const measure = () => {
     frame = 0
+    const body = content.getBoundingClientRect()
+    // Fit a leading picture after at most two lines plus the attachment margin.
+    // Leave a line for the fade so it only covers text after the picture.
+    const image = content.querySelector('.rec-image-stage:not([hidden]) > img')
+    let end = 0
+    if (image && !node.classList.contains('compact')) {
+      const rect = image.getBoundingClientRect()
+      const line = parseFloat(getComputedStyle(node).lineHeight)
+      if (rect.height && rect.top - body.top <= 2.5 * line) end = Math.ceil(rect.bottom - body.top + line)
+    }
+    if (end !== pictureEnd) {
+      pictureEnd = end
+      node.style.setProperty('--picture-end', `${end}px`)
+    }
     const viewport = node.getBoundingClientRect()
-    const clipped = content.getBoundingClientRect().height > viewport.height + 1
+    const clipped = body.height > viewport.height + 1
     if (clipped !== previous) {
       previous = clipped
       onOverflow(clipped)
@@ -65,7 +80,7 @@ export function bodyPreview(node: HTMLElement, onOverflow: (clipped: boolean) =>
   // Hydration can add a control without changing the body's dimensions.
   // Our inert attributes are deliberately not observed, avoiding a feedback loop.
   const mutation = new MutationObserver(schedule)
-  mutation.observe(content, { childList: true, subtree: true, characterData: true })
+  mutation.observe(content, { childList: true, subtree: true, characterData: true, attributeFilter: ['hidden'] })
   // An image's dimensions must update the clipping control before its load
   // handler marks the card ready for the stream's initial reveal.
   const loaded = () => { cancelAnimationFrame(frame); measure() }

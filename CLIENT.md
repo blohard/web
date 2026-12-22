@@ -17,7 +17,9 @@ guarantees the design intends.
   and the link thumbnails below. Record attachments come from content hosts.
 - In Curated, open attached pictures and external link thumbnails automatically on every
   displayed post, including context, replies and quotes from unlisted authors. Elsewhere,
-  open them automatically only for the reader's own posts and authors they follow. The browser
+  open them automatically only for the reader's own posts and authors they follow. Opening
+  a thread in the same tab keeps pictures already shown or hidden on matching posts, including
+  quotes. A new tab or page reload uses the usual defaults. The browser
   requests external thumbnails directly from the image server, which sees the reader's IP
   address. Send no referrer.
 
@@ -273,10 +275,12 @@ Neither policy would change the chain.
 - Long bodies in streams, reply lists and thread ancestors have a height-limited preview, including
   their attachments. "Read full post" opens the addressed post's thread, where its body is shown in
   full. Back restores the stream. Controls entirely past the cut must not remain keyboard targets,
-  and a control with any visible part keeps working. Ours uses twelve lines' height and remeasures
-  after layout changes. A "show picture" press lifts the containing previews while that picture
-  stays open, revealing any extra text too. Hiding it restores the cap unless another opened picture
-  remains. Pictures loaded automatically do not lift the cap.
+  and a control with any visible part keeps working. Previews allow twelve lines for a post and
+  seven for a quote, remeasured after layout changes. A first picture after up to two lines of
+  text gets room to fit at its inline size, with the fade below it. Compact quotes keep their
+  two-line limit. A "show picture" press lifts the containing previews while that picture stays
+  open, revealing any extra text too. Hiding it restores the cap unless another opened picture
+  remains.
 - Notifications interleave replies, mentions and quotes newest first, with each source message shown
   once. They exclude authors on the reader's blocklist from the source chain's configured blocking
   registry, regardless of which reply gate the reader currently uses. The host filters query results

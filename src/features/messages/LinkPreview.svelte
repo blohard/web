@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import { firstDisplay, inPostList } from '../../shared/post-list.svelte'
+  import { router } from '../navigation/router.svelte'
+  import { pictureChoice } from '../navigation/visit-pictures'
   import Loading from '../../shared/Loading.svelte'
   import { Resource } from '../../shared/resource.svelte'
   import { PreviewQueueFull, linkPreviews, type PreviewLink, type PreviewPost } from './link-preview'
@@ -9,6 +11,7 @@
   let { link, post, author, fallback }: { link: PreviewLink; post?: PreviewPost; author: string; fallback?: Snippet<[boolean]> } = $props()
   const listed = inPostList()
   const curatedStream = inCuratedStream()
+  const visit = untrack(() => router.visit)
   const url = $derived(link.url)
   const metadata = new Resource<Awaited<ReturnType<typeof linkPreviews.read>>>()
   const destination = $derived(new URL(url))
@@ -16,8 +19,16 @@
   let chosen = $state<boolean | null>(null)
   let failedImage = $state(false)
   let loadedImage = $state(false)
-  const open = $derived(chosen ?? (!!link.localPath || opensPictures(author, curatedStream)))
   const value = $derived(metadata.value(url))
+  const choice = $derived(post && value?.image
+    ? pictureChoice(visit, curatedStream, `${post.chain}/${post.id}/thumbnail/${value.image}`) : undefined)
+  const open = $derived(chosen ?? choice?.open ?? (!!link.localPath || opensPictures(author, curatedStream)))
+  $effect(() => choice?.mount(() => open && !failedImage))
+  function toggleImage() {
+    chosen = !open
+    choice?.choose(chosen)
+    if (chosen) failedImage = false
+  }
   // A fast miss leaves just the original post. Give the lookup a small head
   // start in parallel with the other rows, never the full network timeout.
   let reserved = $state(false)
@@ -63,7 +74,7 @@
       </div>
       {#if value?.image}
         <!-- One button both shows and hides, so focus stays on it: while the image is hidden it fills the square. -->
-        <button class="small" class:reveal={!open} class:media-dismiss={open} aria-label={open ? 'hide image' : 'show image'} type="button" onclick={() => { chosen = !open; if (chosen) failedImage = false }}>{open ? 'hide' : 'show image'}</button>
+        <button class="small" class:reveal={!open} class:media-dismiss={open} aria-label={open ? 'hide image' : 'show image'} type="button" onclick={toggleImage}>{open ? 'hide' : 'show image'}</button>
       {/if}
     </div>
     {#if missing && fallback}

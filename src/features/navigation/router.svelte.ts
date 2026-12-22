@@ -16,6 +16,7 @@ import { getAddress, isAddress, type Address, type Hex } from 'viem'
 import { parsePostReference } from '../../lib/reference-syntax'
 import { leavePage } from './page-position'
 import { Visits } from './visits'
+import { inheritPictures } from './visit-pictures'
 
 const toTop = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
 /** Where the browser is, spelt as the router compares it. */
@@ -180,7 +181,10 @@ class Router {
         leavePage()
         if (!(event instanceof CustomEvent && event.detail?.keepScroll)) toTop()
       } else if (this.pendingTop) toTop()
-      this.visit = this.visits.move(history.state?.blohard, samePage, pageOf(next), this.pendingResume, here())
+      const marker = history.state?.blohard
+      const visit = this.visits.move(marker, samePage, pageOf(next), this.pendingResume, here())
+      if (!samePage && !marker && next.kind === 'thread') inheritPictures(this.visit, visit)
+      this.visit = visit
       history.replaceState({ ...history.state, blohard: this.visits.entry }, '')
       this.homeTop = this.pendingHome && next.kind === 'home' ? { shown: false, folded: false } : null
       this.pendingHome = false

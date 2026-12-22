@@ -31,13 +31,14 @@
   } = $props()
 
   const curatedStream = inCuratedStream()
+  const visit = untrack(() => router.visit)
   let pendingPictures = $state(0)
   firstDisplay(() => pendingPictures === 0)
   function pictures(root: HTMLElement) {
     return hydrateRecords(root, () => {
       untrack(() => pendingPictures++)
       return () => { untrack(() => pendingPictures--) }
-    }, curatedStream)
+    }, curatedStream, visit)
   }
 
   const text = $derived(body.kind === 'text' ? body.text : '')

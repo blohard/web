@@ -30,7 +30,7 @@ function layout(t) {
     inert, rects: [{ top, bottom }], getClientRects() { return this.rects },
   })
   const box = (height, limit, controls = []) => {
-    const content = Object.assign(new EventTarget(), { height, controls, getBoundingClientRect() { return { height: this.height } }, querySelectorAll() { return this.controls } })
+    const content = Object.assign(new EventTarget(), { height, controls, getBoundingClientRect() { return { height: this.height } }, querySelector() { return null }, querySelectorAll() { return this.controls } })
     const node = { limit, firstElementChild: content,
       getBoundingClientRect() { return { top: 0, bottom: Math.min(content.height, this.limit), height: Math.min(content.height, this.limit) } },
     }
