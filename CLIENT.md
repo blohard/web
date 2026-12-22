@@ -15,11 +15,11 @@ guarantees the design intends.
   supplied HTML. Links open in a new tab with `rel="noopener noreferrer"`.
 - Body media must not fetch third-party resources without asking, except for name-record avatars
   and the link thumbnails below. Record attachments come from content hosts.
-- Open attached pictures and external link thumbnails automatically for the reader's own posts
-  and authors they follow. In the Curated stream only, also open them for authors on the host's
-  curated list. Check each reply, context post and quote against its own author. Other pictures
-  and external thumbnails wait for a press. The browser requests external thumbnails directly
-  from the image server, which sees the reader's IP address. Send no referrer.
+- In Curated, open attached pictures and external link thumbnails automatically on every
+  displayed post, including context, replies and quotes from unlisted authors. Elsewhere,
+  open them automatically only for the reader's own posts and authors they follow. The browser
+  requests external thumbnails directly from the image server, which sees the reader's IP
+  address. Send no referrer.
 
 **Posting is transaction first.**
 1. Compute the record hash locally and show it. That hash is what the wallet signs.

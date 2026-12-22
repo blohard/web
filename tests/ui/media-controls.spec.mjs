@@ -7,12 +7,15 @@ async function pictureRecord(page, host) {
   return { hash, bytes }
 }
 
-test('Curated opens a listed author\'s pictures and external thumbnails without a follow', async ({ page, host }) => {
+test('Curated opens pictures and external thumbnails on unlisted parents and replies too', async ({ page, host }) => {
   const { hash, bytes } = await pictureRecord(page, host)
   const text = `![landscape](record:${hash})\nhttps://example.org/article`
   host.policy([stranger])
-  host.post(1, text, { who: stranger })
-  host.post(2, text, { parent: 1, who: '0x' + '44'.repeat(20) })
+  const unlisted = '0x' + '44'.repeat(20)
+  host.post(1, text, { who: unlisted })
+  host.post(2, text, { parent: 1, who: stranger })
+  host.post(3, text, { parent: 2, who: unlisted })
+  host.post(4, text, { who: stranger })
   await page.route('**/api/status', async route => {
     const status = await (await host.answer(route.request())).json()
     status.gateway.link_previews = true
@@ -28,6 +31,10 @@ test('Curated opens a listed author\'s pictures and external thumbnails without 
     return route.fulfill({ contentType: 'image/png', body: bytes })
   })
 
+  async function expanded(post) {
+    await expect(post.locator('.rec-image-stage img')).toBeVisible()
+    await expect(post.locator('.link-preview img')).toBeVisible()
+  }
   async function collapsed(post) {
     await expect(post.getByRole('button', { name: 'show picture' })).toBeVisible()
     await expect(post.getByRole('button', { name: 'show image' })).toBeVisible()
@@ -37,29 +44,30 @@ test('Curated opens a listed author\'s pictures and external thumbnails without 
   await page.getByRole('button', { name: '[ everyone ]', exact: true }).click()
   const post = card(page, 1)
   await collapsed(post)
+  await collapsed(card(page, 4))
   expect(referrers).toEqual([])
   await page.getByRole('button', { name: '[ curated ]', exact: true }).click()
-  await expect(post.locator('.rec-image-stage img')).toBeVisible()
-  await expect(post.locator('.link-preview img')).toBeVisible()
-  await expect.poll(() => referrers).toEqual([undefined])
-  await post.getByRole('button', { name: '1 reply', exact: true }).click()
-  await collapsed(card(page, 2))
+  await expanded(post)
+  await expanded(card(page, 2))
+  await card(page, 2).getByRole('button', { name: '1 reply', exact: true }).click()
+  await expanded(card(page, 3))
+  await expect.poll(() => referrers.length).toBeGreaterThan(0)
+  expect(new Set(referrers)).toEqual(new Set([undefined]))
   await post.getByRole('link', { name: 'open post #1', exact: true }).click()
   await expect(page).toHaveURL(/\/p\/84532\/1$/)
   await collapsed(post)
 })
 
-test('Curated checks the author of each quoted picture', async ({ page, host }) => {
+test('opening directly into Curated shows pictures quoted from listed and unlisted authors', async ({ page, host }) => {
   const { hash } = await pictureRecord(page, host)
   host.policy([stranger])
   host.post(1, `![listed](record:${hash})`, { who: stranger })
   host.post(2, `![unlisted](record:${hash})`, { who: '0x' + '44'.repeat(20) })
   host.post(3, 'https://blohard.social/p/84532/1', { who: stranger })
   host.post(4, 'https://blohard.social/p/84532/2', { who: stranger })
+  await page.addInitScript(() => localStorage.setItem('blohard.home.tab', JSON.stringify('curated')))
   await page.goto('/')
-  await page.getByRole('button', { name: '[ curated ]', exact: true }).click()
-  await expect(card(page, 3).locator('.quote .rec-image-stage img')).toBeVisible()
-  await expect(card(page, 4).locator('.quote').getByRole('button', { name: 'show picture' })).toBeVisible()
+  for (const id of [3, 4]) await expect(card(page, id).locator('.quote .rec-image-stage img')).toBeVisible()
 })
 
 for (const touch of [false, true]) test.describe(touch ? 'touch media controls' : 'mouse media controls', () => {

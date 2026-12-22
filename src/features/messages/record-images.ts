@@ -6,21 +6,18 @@ import type { Hex } from 'viem'
 import { fetchContent, type Anchor } from '../../lib/store'
 import { decode, isInlineImage } from '../../lib/envelope'
 import { follows } from '../../lib/follows.svelte'
-import { host } from '../../lib/host.svelte'
 import { fmtBytes, shortHex } from '../../lib/format'
 import { modal } from '../../shared/modal'
 import { Slots } from '../../shared/slots'
 import { wallet } from '../../lib/wallet.svelte'
 
-// Scope the extra permission to this feed, including its nested replies and quotes.
+// Curated opens pictures throughout the stream, including unlisted parents, replies and quotes.
 const CURATED_STREAM = Symbol('curated stream')
 export const enableCuratedPictures = () => setContext(CURATED_STREAM, true)
 export const inCuratedStream = () => hasContext(CURATED_STREAM)
 
-/** Context posts and replies in Curated can be by unlisted authors. Check each picture's own author. */
 export function opensPictures(author: string | undefined, curatedStream: boolean): boolean {
-  if (!author) return false
-  return follows.has(author) || wallet.is(author) || (curatedStream && host.curated(author))
+  return curatedStream || (!!author && (follows.has(author) || wallet.is(author)))
 }
 
 // Limit automatic downloads across the page so a long stream does not
@@ -32,8 +29,8 @@ const leaving = new WeakMap<HTMLElement, AbortController>()
 
 /**
  * Resolve every `[data-record]` placeholder under `root`. Safe to call
- * repeatedly. The attachment can re-run when follows, the connected account
- * or the host's curated list change. Cleanup runs on each re-run, but only a
+ * repeatedly. The attachment can re-run when follows or the connected
+ * account change. Cleanup runs on each re-run, but only a
  * body leaving the page stops its downloads. `begin` tracks a load until
  * decoding, failure or cancellation.
  */
