@@ -268,8 +268,12 @@
   .fee-card { margin-top: 1.2rem; background: var(--tint); }
   .fee-card h3 { margin: 0 0 .5rem; font-size: 1rem; }
   .fee-card p { margin: 0; }
-  .direction { margin: -1rem -1rem 1rem; background: var(--tint); }
-  .direction button { flex: 1; }
+  .direction { margin: -1rem -1rem 1rem; background: var(--tint); container-type: inline-size; overflow-x: auto; }
+  .direction button { flex: 1 0 auto; padding-inline: 0; min-width: 44px; white-space: nowrap; }
+  /* The bracketed labels use 27 characters plus space on either side of each label. */
+  @container (width < 34ch) {
+    .direction button::before, .direction button::after { content: none; }
+  }
   .stepper { display: flex; align-items: center; gap: .3rem; }
   .stepper button { min-width: 36px; min-height: 40px; font-size: 1.15rem; }
   .stepper button::before, .stepper button::after { content: none; }

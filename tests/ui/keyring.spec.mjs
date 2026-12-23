@@ -133,6 +133,38 @@ test('keyring opening shares one delay across the module and balances, then retr
   } finally { moduleReady.resolve(); balancesReady.resolve(); retryReady.resolve() }
 })
 
+test('trade tabs fit their labels and drop brackets only on narrow cards', async ({ page, host }) => {
+  // The test host has no deployed market. Keep the real controls and stub the reads.
+  await page.route('**/src/features/keys/account-keys.ts', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export * from '/src/features/keys/account-keys.ts?original'
+      export const keyDeployment = () => ({ address: '${host.chain.contract}' })
+      export const keyMarket = () => ({
+        verify: async () => {},
+        account: async () => ({ active: true, supply: 3n, holdings: 0n, fees: 0n, blockNumber: 1n }),
+        tradeQuote: async () => ({ total: 1n }),
+      })`,
+  }))
+  await page.goto(`/u/84532/${author}/keys`)
+  const tabs = page.locator('[aria-label="trade direction"]')
+  await expect(tabs).toBeVisible()
+  for (const width of [412, 360, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    await tabs.getByText('transfer', { exact: true }).click()
+    const layout = await tabs.evaluate(row => {
+      const [buy, , transfer] = row.children
+      const css = getComputedStyle(transfer)
+      return {
+        lines: Math.round((transfer.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / parseFloat(css.lineHeight)),
+        wider: transfer.clientWidth > buy.clientWidth,
+        fits: row.scrollWidth <= row.clientWidth && transfer.scrollWidth <= transfer.clientWidth,
+        brackets: getComputedStyle(transfer, '::after').content.includes(']'),
+      }
+    })
+    expect(layout, `trade tabs at ${width}px`).toEqual({ lines: 1, wider: true, fits: true, brackets: width > 320 })
+  }
+})
+
 test('the profile keys spinner waits through the lazy module load', async ({ page, host }) => {
   const started = deferred(), release = deferred()
   await page.route('**/src/features/keys/KeyMarket.svelte*', async route => {
