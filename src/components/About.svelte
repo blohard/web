@@ -164,6 +164,12 @@
   <p>
     reply rules do not restrict quoting. a quote is a new post under the quoter's name, with its own conversation
     and reply rules.
+  </p>
+  <p>
+    when you quote someone, your post permanently records a fingerprint of exactly what they wrote.
+    that's the <code>commit</code> in the link to the quoted post. if the blockchain reorganizes and a different
+    post gets the same number, blohard marks the quote as unavailable. it can never silently point to
+    someone else's words.
     this client does not show quoted content that has been deleted or removed.
   </p>
   <p>
