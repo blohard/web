@@ -58,7 +58,7 @@ export async function post(
   args: { contentHash: Hex; parentId: bigint; replyGate?: Address },
   /** Called when the wallet returns a transaction hash, before waiting for its receipt. */
   onSent?: (txHash: Hex) => void,
-  /** Awaited immediately before the wallet receives the send request. */
+  /** Awaited before a local broadcast or before handing the send request to an external wallet. */
   beforeSend?: () => Promise<void>,
   onProgress?: TransactionProgress,
 ): Promise<{ id: bigint; txHash: Hex }> {

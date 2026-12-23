@@ -32,14 +32,23 @@ const QUICK_READS = new Set(['eth_chainId', 'eth_accounts', 'eth_blockNumber', '
   'eth_getCode', 'eth_getTransactionCount', 'eth_getTransactionReceipt', 'eth_estimateGas',
   'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_feeHistory', 'eth_getBlockByNumber'])
 
+// A bundled wallet knows when it is about to broadcast. Only a locally registered
+// provider can defer the recovery marker past its balance and approval checks.
+type LocalSend = (args: Parameters<Eip1193Provider['request']>[0], beforeBroadcast: () => Promise<void>) => Promise<unknown>
+export const localSend = new WeakMap<Eip1193Provider, LocalSend>()
+
 /** `provider`, with bounded reads and every signing request checked against `account` first. */
 export function guarded(provider: Eip1193Provider, account: Address, beforeSend?: () => Promise<void>): Eip1193Provider {
   return {
     ...provider,
     request: async (args) => {
       if (SIGNING.has(args.method)) await assertActive(provider, account)
-      // Recovery must be saved after preflight, but before either wallet send method.
-      if (args.method === 'eth_sendTransaction' || args.method === 'wallet_sendTransaction') await beforeSend?.()
+      if (beforeSend && (args.method === 'eth_sendTransaction' || args.method === 'wallet_sendTransaction')) {
+        const send = localSend.get(provider)
+        if (send) return send(args, beforeSend)
+        // External wallets may broadcast as soon as they receive the request.
+        await beforeSend()
+      }
       const work = provider.request(args)
       return QUICK_READS.has(args.method)
         ? withTimeout(work, 6000, () => new Error('the wallet read timed out. try again'))

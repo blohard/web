@@ -10,6 +10,7 @@ const { recoverPost, resolvePendingId } = await load('features/publishing/recove
 const { publishPost } = await load('features/publishing/posting.ts')
 const { boardAbi } = await load('lib/abi/board.ts')
 const { explain } = await load('lib/errors.ts')
+const { localSend } = await load('lib/signer.ts')
 const { Reverted } = await load('lib/transactions.ts')
 
 beforeEach(install)
@@ -96,6 +97,27 @@ test('a definite refusal of the first send removes its recovery entry', async ()
   const wallet = { account: author, chainId: mock.chain.id, ensureChain: async () => {}, provider: { request: async ({ method }) => method === 'eth_accounts' ? [author] : '0x1234' } }
   await assert.rejects(publishPost({ chain: mock.chain, wallet, parentId: 0n, pending: post, sponsored: true, onNote() {}, onWarn() {} }), RelayDeclined)
   assert.equal((await pending.listPending()).length, 0)
+})
+
+test('an unfunded local wallet leaves no uncertain send, but a lost broadcast stays recoverable', async () => {
+  for (const broadcast of [false, true]) {
+    const args = { ...replyArgs(), sponsored: false }
+    localSend.set(args.wallet.provider, async (_, mark) => {
+      if (!broadcast) throw new Error('insufficient funds for this transaction')
+      await mark()
+      throw new Error('lost response after broadcast')
+    })
+    try {
+      await assert.rejects(publishPost(args), e => {
+        if (!broadcast) assert.match(explain(e), /not have enough funds to pay for gas/)
+        return true
+      })
+      const saved = await pending.listPending()
+      assert.deepEqual(saved.map(p => p.walletSubmitted), broadcast ? [true] : [])
+    } finally {
+      localSend.delete(args.wallet.provider)
+    }
+  }
 })
 
 test('a wallet broadcast with a lost hash keeps its bytes and recovers by the indexed post', async () => {
