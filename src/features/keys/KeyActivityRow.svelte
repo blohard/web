@@ -2,7 +2,7 @@
   import type { ChainInfo } from '../../lib/types'
   import type { KeyActivity } from './key-activity'
   import { href } from '../navigation/router.svelte'
-  import { fullTime, timeAgo } from '../../lib/format'
+  import { fullTime, shortAddress, timeAgo } from '../../lib/format'
   import { transactionUrl } from '../../lib/chains'
   import Avatar from '../../components/Avatar.svelte'
   import Name from '../../components/Name.svelte'
@@ -11,7 +11,9 @@
   const transaction = $derived(transactionUrl(chain, event.transaction))
 </script>
 <div class="key-activity">
-  <Avatar address={actor} size={32} />
+  <a class="profile" href={href.user(chain.id, actor)} title={actor} aria-label="view profile of {shortAddress(actor)}">
+    <Avatar address={actor} size={32} />
+  </a>
   <div>
     <a class="activity-link" class:long={event.kind !== 'purchase'} href={href.userKeys(chain.id, event.creator)}>
       {#if event.kind === 'activation'}
@@ -45,6 +47,7 @@
   }
   .activity-link::after { content: ''; position: absolute; inset: 0; }
   .activity-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .transaction { position: relative; z-index: 1; }
+  .profile { display: flex; align-self: flex-start; }
+  .profile, .transaction { position: relative; z-index: 1; }
   .small { margin: .3rem 0 0; }
 </style>

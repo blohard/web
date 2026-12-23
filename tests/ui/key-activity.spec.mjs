@@ -20,7 +20,7 @@ async function configure(page, host, read) {
 }
 const activity = page => page.locator('[data-feed-row^="key/"]')
 
-test('a purchase keeps its avatar space while the buyer picture loads', async ({ page, host }) => {
+test('a purchase avatar keeps its space and opens the buyer profile', async ({ page, host }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   const item = purchase(30)
   item.event.holder = author
@@ -50,6 +50,8 @@ test('a purchase keeps its avatar space while the buyer picture loads', async ({
   await picture.evaluate(img => img.decode())
   expect(await geometry()).toEqual(before)
   expect(before).toMatchObject({ width: 32, height: 32 })
+  await picture.click()
+  await expect(page).toHaveURL(`/u/84532/${author}`)
 })
 
 test('a purchase keeps its height when long names arrive on a phone', async ({ page, host }) => {
@@ -74,7 +76,7 @@ test('a purchase keeps its height when long names arrive on a phone', async ({ p
   } finally { release.resolve() }
 })
 
-test('Everyone interleaves purchases and transfers; whole cards open the key owner; other streams stay posts only', async ({ page, host }) => {
+test('Everyone interleaves purchases and transfers, card backgrounds open the market and other streams stay posts only', async ({ page, host }) => {
   host.policy([author])
   host.post(20, 'ordinary post')
   const transfer = { ...purchase(40), event: { kind: 'transfer', creator: author, from: stranger, to: author, amount: 1 } }
@@ -84,6 +86,7 @@ test('Everyone interleaves purchases and transfers; whole cards open the key own
   await expect(activity(page)).toHaveCount(2)
   await expect(activity(page).nth(1)).toContainText("bob.eth just bought 2 of alice.eth's keys!")
   await expect(activity(page).first()).toContainText("bob.eth just transferred 1 of alice.eth's keys to alice.eth!")
+  await expect(activity(page).first().getByRole('link', { name: /view profile/ })).toHaveAttribute('href', `/u/84532/${stranger}`)
   await expect(card(page, 20)).toBeVisible()
   expect(await page.locator('[data-feed-row]').evaluateAll(nodes => nodes.map(n => n.dataset.feedRow).filter(x => x.startsWith('key/') || x === '20'))).toEqual(['key/40/1', 'key/30/1', '20'])
   // The card's padding hits the same link as its text, without a wallet action.
@@ -153,7 +156,7 @@ test('activation cards show initial purchases once, including activation without
   await expect(activity(page).nth(1)).toContainText('alice.eth just activated account keys and bought 3 of their own keys!')
   await expect(activity(page).nth(2)).toContainText('bob.eth just activated account keys!')
   await expect(activity(page).nth(2)).not.toContainText('bought')
-  await expect(activity(page).nth(1).getByRole('link').first()).toHaveAttribute('href', `/u/84532/${author}/keys`)
+  await expect(activity(page).nth(1).getByRole('link', { name: /just activated/ })).toHaveAttribute('href', `/u/84532/${author}/keys`)
   await expect(activity(page).first()).toContainText("bob.eth just bought 2 of alice.eth's keys!")
 })
 
