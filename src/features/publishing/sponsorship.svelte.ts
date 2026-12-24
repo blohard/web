@@ -17,7 +17,12 @@ const RETRY_DELAYS = [10_000, 30_000, 60_000, 120_000]
 const HIDDEN_CHECK = 60_000
 type Entry = SponsorshipEntry & { discovered?: { name: string; expires: number }; retryStage?: number }
 // Retry brief pauses promptly, then back off across all composers for this account.
-const ttl = (entry: Entry) => entry.retryStage === undefined ? ELIGIBILITY_TTL : RETRY_DELAYS[entry.retryStage]!
+function expiresAt(entry: Entry) {
+  const ttl = entry.retryStage === undefined ? ELIGIBILITY_TTL : RETRY_DELAYS[entry.retryStage]!
+  // The shared pool can run out early. Never cache the offer past its deadline.
+  return entry.open_until === undefined ? entry.at + ttl
+    : Math.min(entry.at + ttl, entry.at + 60_000, entry.open_until * 1000)
+}
 const key = (chain: ChainInfo, address: string) => `${chain.id}:${chain.contract.toLowerCase()}:${address.toLowerCase()}:${host.status?.host_policy?.revision ?? "none"}`
 
 class Sponsorship {
@@ -58,7 +63,7 @@ class Sponsorship {
       if (stopped) return
       const entry = this.cache.get(k)
       const remaining = document.visibilityState === 'visible' && entry
-        ? ttl(entry) - (Date.now() - entry.at)
+        ? expiresAt(entry) - Date.now()
         : HIDDEN_CHECK
       timer = setTimeout(() => { void poll() }, Math.max(1000, remaining))
     }
@@ -101,7 +106,7 @@ class Sponsorship {
     if (!namePolicy) return !!chain.curated && host.curated(address)
     const k = key(chain, address)
     const cached = this.cache.get(k)
-    if (cached && Date.now() - cached.at < ttl(cached)) {
+    if (cached && Date.now() < expiresAt(cached)) {
       if (cached.error) throw new Error(cached.error)
       return cached.eligible === true
     }
@@ -125,16 +130,18 @@ class Sponsorship {
         let answer: Awaited<ReturnType<typeof sponsorEligibility>> | undefined
         let lookupError: unknown
         try { answer = await sponsorEligibility(chain.id, address, selected) } catch (e) { lookupError = e }
-        if (!answer?.eligible && !selected && byName) {
+        // A verified name can still qualify once the temporary pool gets low.
+        const pausedOffer = answer?.reason === 'open' && !answer.posting_available
+        if ((!answer?.eligible || pausedOffer) && !selected && byName) {
           const discovered = await names.hint(address)
           if (valid(discovered)) {
             discoveredHint = { name: discovered!, expires: Date.now() + 300_000 }
-            answer = await sponsorEligibility(chain.id, address, discovered)
-            if (answer.eligible && (this.versions.get(k) ?? 0) === version) setSponsorName(chain.id, address, discovered!)
+            selected = discovered
+            answer = await sponsorEligibility(chain.id, address, selected)
           }
         }
         if (!answer) throw lookupError
-        if (answer.eligible && selected && (this.versions.get(k) ?? 0) === version) setSponsorName(chain.id, address, selected)
+        if (answer.eligible && answer.reason !== 'open' && selected && (this.versions.get(k) ?? 0) === version) setSponsorName(chain.id, address, selected)
         entry = { ...answer, discovered: discoveredHint, at: Date.now() }
       } catch (e) {
         entry = { eligible: null, reason: null, discovered: discoveredHint, error: e instanceof Error ? e.message : 'could not check free posting', at: Date.now() }

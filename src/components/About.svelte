@@ -108,11 +108,12 @@
   <p>
     a post is a transaction, so it costs gas on the chain it lands on.
     {#if curated && relayer}
-      each host chooses its own curated list. listed accounts get a badge, and their posts and replies appear in the curated feed. free posting is available to list members and, when enabled, eligible ENS or Basename owners. they sign their posts and the host's relayer pays the gas, up to a
-      daily allowance.
+      each host chooses its own curated list. listed accounts get a badge, and their posts and replies appear in the curated feed. free posting is available to list members and, when enabled, eligible ENS or Basename owners.
+      hosts can also cover everyone for a limited time while funds last. when the composer offers free posting,
+      you sign your post and the host's relayer pays the gas, up to a daily allowance.
       sponsorship covers posts and replies only, including a reply rule chosen when posting. deleting posts, removing replies, changing a rule afterwards,
       managing your blocklist, and deactivating or reactivating your account cost your own gas.
-      everyone else pays their own gas.
+      outside these offers, you pay your own gas.
     {:else if curated}
       this host keeps a curated list but is not sponsoring gas at the moment.
     {:else}

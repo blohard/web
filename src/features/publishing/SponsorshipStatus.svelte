@@ -25,7 +25,11 @@
 <div class="status small dim" aria-live="polite" role="status">
   {#if inPlay}
     {#if active}
-      free via {via}
+      {#if entry?.reason === 'open'}
+        <span title="limited-time offer while funds last, subject to daily limits">free for everyone</span>
+      {:else}
+        free via {via}
+      {/if}
     {:else if paused}
       <strong>free posting paused</strong> · {entry?.posting_paused_reason ?? 'temporarily unavailable'}{#if automatic} · you pay gas{/if}
     {:else if checking}

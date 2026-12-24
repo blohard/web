@@ -752,6 +752,29 @@ async function publication(page, host, { id = 2, parent = 0, text = 'A posted me
   return { signed, receipt, uploaded, text }
 }
 
+test('a temporary offer for an unnamed wallet ends in the open mobile composer', async ({ page, host }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  await publication(page, host)
+  await page.route(`**/api/names/${author}`, route => route.fulfill({ json: { name: null, source: null, avatar: null } }))
+  const start = Date.parse('2026-12-26T07:59:50Z')
+  await page.clock.install({ time: new Date(start - 1000) })
+  await page.clock.pauseAt(new Date(start))
+  let active = true
+  await page.route('**/eligibility/**', route => route.fulfill({ json: active
+    ? { address: author, eligible: true, reason: 'open', open_until: start / 1000 + 10, posting_available: true, posting_paused_reason: null }
+    : { address: author, eligible: false, reason: null, posting_available: false, posting_paused_reason: null } }))
+  await page.goto('/')
+  const status = page.locator('.home-composer .compose-status')
+  await expect(status).toContainText('free for everyone')
+  await expect(status).not.toContainText('curated')
+  await expect(status.getByRole('button', { name: /pay my own gas/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  active = false
+  await page.clock.runFor(10_000)
+  await expect(status).toContainText('get an ENS')
+  await expect(status).not.toContainText('free for everyone')
+})
+
 for (const slow of [false, true]) test(`a ${slow ? 'slow' : 'quick'} free-posting check on a phone only shows the pending controls after 300 ms`, async ({ page, host }) => {
   await page.setViewportSize({ width: 390, height: 840 })
   await publication(page, host)

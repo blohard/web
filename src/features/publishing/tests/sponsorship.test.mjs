@@ -164,6 +164,40 @@ test('rejects malformed names and mismatched eligibility responses', async () =>
   await assert.rejects(sponsorEligibility(mock.chain.id, author), /invalid sponsorship/)
 })
 
+test('open posting needs a valid expiry and refreshes at the deadline even with the composer open', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
+  const open = { eligible: true, reason: 'open', posting_available: true, posting_paused_reason: null }
+  for (const open_until of [undefined, '1100', 1000, 1001.5]) {
+    handler = () => ({ ...open, open_until })
+    await assert.rejects(sponsorEligibility(mock.chain.id, author), /invalid sponsorship/)
+  }
+  const previous = globalThis.document
+  globalThis.document = { visibilityState: 'visible' }
+  handler = () => ({ ...open, open_until: 1100 })
+  const step = async ms => { t.mock.timers.tick(ms); await new Promise(setImmediate) }
+  const stop = sponsorship.watch(mock.chain, author)
+  try {
+    await step(0)
+    assert.equal(sponsorship.lookup(mock.chain, author).reason, 'open')
+    await step(60_000)
+    const before = requests.length
+    handler = () => ({ eligible: false, reason: null })
+    await step(39_999)
+    assert.equal(requests.length, before)
+    await step(1)
+    assert.equal(requests.length, before + 1)
+    assert.equal(sponsorship.lookup(mock.chain, author).eligible, false)
+  } finally { stop(); globalThis.document = previous }
+})
+
+test('an open offer never turns an unverified hint into an owned name', async () => {
+  names.entries[author.toLowerCase()] = { name: 'alice.eth', source: 'ens', avatar: null, checkedAt: Date.now() }
+  handler = () => ({ eligible: true, reason: 'open', open_until: Math.floor(Date.now() / 1000) + 300,
+    posting_available: true, posting_paused_reason: null })
+  assert.equal(await sponsorship.require(mock.chain, author), true)
+  assert.equal(sponsorName(mock.chain.id, author), undefined)
+})
+
 test('a discovered ineligible name is reused briefly without a second list-only poll', async () => {
   names.entries[author.toLowerCase()] = { name: 'alice.eth', source: 'ens', avatar: null, checkedAt: Date.now() }
   handler = () => ({ eligible: false, reason: null })

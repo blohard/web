@@ -43,8 +43,11 @@ The example defaults to Base mainnet. Use `CHAIN=84532` for Base Sepolia testing
 
 It posts through the site's relayer, which pays the gas for accounts on the
 host's curated list and for accounts holding an ENS name or a Basename (pass it
-as `NAME=alice.eth`). Other accounts are refused with `not_eligible` and need
-to post themselves, as described below. The bot saves every post it signs
+as `NAME=alice.eth`). A host can also temporarily sponsor everyone on a chain.
+Check `GET /api/relay/{chain}/eligibility/{address}` for `posting_available`.
+An `open` reason includes an exclusive `open_until` Unix timestamp in seconds.
+Funding and quotas can run out earlier. Ineligible accounts get `not_eligible`
+and need to post themselves, as described below. The bot saves every post it signs
 before sending it; `node bot.mjs resume` finishes any it could not.
 
 ## Getting started

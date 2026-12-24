@@ -130,7 +130,9 @@ export async function requestFaucet(chainId: number, address: Address): Promise<
 
 export type SponsorEligibility = {
   eligible: boolean
-  reason: 'curated' | 'ens' | 'basename' | null
+  reason: 'curated' | 'ens' | 'basename' | 'open' | null
+  /** Exclusive expiry, in Unix seconds, for an open offer. */
+  open_until?: number
   posting_available?: boolean
   posting_paused_reason?: string | null
 }
@@ -141,11 +143,15 @@ export async function sponsorEligibility(chainId: number, address: Address, name
   const res = await fetch(`/api/relay/${chainId}/eligibility/${address}${query}`, { signal: AbortSignal.timeout(20_000) })
   const answer = await responseJson(res)
   if (!res.ok) throw new Error(errorMessage(res, answer))
-  const a = answer as { address?: unknown; eligible?: unknown; reason?: unknown; posting_available?: unknown; posting_paused_reason?: unknown }
-  if (typeof a.address !== 'string' || !sameAddress(a.address, address)
-    || typeof a.eligible !== 'boolean'
-    || (a.eligible ? !['curated', 'ens', 'basename'].includes(String(a.reason)) : a.reason !== null)) {
+  const a = answer as Partial<Record<keyof SponsorEligibility | 'address', unknown>>
+  const known = a?.reason === 'curated' || a?.reason === 'ens' || a?.reason === 'basename' || a?.reason === 'open'
+  if (typeof a?.address !== 'string' || !sameAddress(a.address, address)
+    || typeof a.eligible !== 'boolean' || (a.eligible ? !known : a.reason !== null)) {
     throw new Error('invalid sponsorship eligibility response')
+  }
+  if (a.reason === 'open' && (typeof a.open_until !== 'number' || !Number.isSafeInteger(a.open_until)
+    || !Number.isSafeInteger(a.open_until * 1000) || a.open_until * 1000 <= Date.now() || typeof a.posting_available !== 'boolean')) {
+    throw new Error('invalid sponsorship offer')
   }
   if (a.posting_available !== undefined && (typeof a.posting_available !== 'boolean'
     || (a.posting_paused_reason !== null && typeof a.posting_paused_reason !== 'string')
@@ -153,6 +159,7 @@ export async function sponsorEligibility(chainId: number, address: Address, name
     throw new Error('invalid sponsorship availability response')
   }
   return { eligible: a.eligible, reason: a.reason as SponsorEligibility['reason'],
+    open_until: a.reason === 'open' ? a.open_until as number : undefined,
     posting_available: a.posting_available as boolean | undefined,
     posting_paused_reason: a.posting_paused_reason as string | null | undefined }
 
