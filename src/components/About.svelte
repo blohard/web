@@ -33,6 +33,25 @@
   </p>
   <p>the full <a href="/design.html">protocol design</a> is published here as a page.</p>
 
+  {#if import.meta.env.WALLET_INSTALLED}
+    <h2 data-about-section="install">install blohard on your phone</h2>
+    <p>the installed app includes an optional built-in wallet. you can post without a separate wallet app.</p>
+    <ul>
+      <li>
+        <b>iPhone.</b> open blohard.social in Safari. tap <b>share</b> (in the page menu on some layouts),
+        then <b>add to home screen</b>. turn on <b>open as web app</b> if shown and tap <b>add</b>.
+      </li>
+      <li>
+        <b>Android.</b> open blohard.social in Chrome. tap <b>⋮</b>, then <b>install and create shortcut</b>
+        or <b>add to home screen</b>. choose <b>install</b>. a shortcut alone opens a browser tab without the built-in wallet.
+      </li>
+    </ul>
+    <p>
+      open blohard from its home screen icon. tap <b>connect wallet</b> and choose <b>blohard · browser wallet</b>.
+      you’ll need a compatible passkey. keep your recovery words or private key backed up offline.
+    </p>
+  {/if}
+
   <h2 data-about-section="what-is-on-the-chain">what is on the chain</h2>
   <p>for every post, four things, written once and never changed.</p>
   <ul>

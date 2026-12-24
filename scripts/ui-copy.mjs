@@ -2,7 +2,7 @@ import { parse } from 'svelte/compiler'
 
 // Product names, conventional units and the pronoun I keep their spelling. Code examples and
 // expressions are deliberately outside this literal-copy check.
-const names = /\b(?:I|Base Sepolia|Base|Basenames?|ENS|ETH|RPC|URL|MetaMask|Coinbase Wallet)\b/g
+const names = /\b(?:I|Base Sepolia|Base|Basenames?|ENS|ETH|RPC|URL|MetaMask|Coinbase Wallet|iPhone|Android|Safari|Chrome)\b/g
 const attributes = new Set(['title', 'aria-label', 'placeholder', 'alt'])
 export function copyIssues(source) {
   const issues = []
