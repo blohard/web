@@ -10,7 +10,7 @@ const { recoverPost, resolvePendingId } = await load('features/publishing/recove
 const { publishPost } = await load('features/publishing/posting.ts')
 const { boardAbi } = await load('lib/abi/board.ts')
 const { explain } = await load('lib/errors.ts')
-const { localSend } = await load('lib/signer.ts')
+const { localPost, localSend } = await load('lib/signer.ts')
 const { Reverted } = await load('lib/transactions.ts')
 
 beforeEach(install)
@@ -259,6 +259,22 @@ for (const [name, error, expected] of [
     assert.equal((await pending.listPending()).length, 0)
   })
 }
+
+test('a local reply opens its wallet on the tap and closes it if the reply check fails', async () => {
+  const args = replyArgs()
+  const events = []
+  localPost.set(args.wallet.provider, key => {
+    events.push(key)
+    return () => events.push('closed')
+  })
+  mock.previewError = { code: -32603, message: 'upstream unavailable' }
+  try {
+    const result = publishPost(args)
+    assert.deepEqual(events, [args.pending.key])
+    await assert.rejects(result, e => /admission unavailable/.test(explain(e)))
+    assert.deepEqual(events, [args.pending.key, 'closed'])
+  } finally { localPost.delete(args.wallet.provider) }
+})
 
 test('a silent Board preview revert stops without a second admission path', async () => {
   mock.previewError = { code: 3, message: 'execution reverted' }

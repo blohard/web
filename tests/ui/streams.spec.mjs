@@ -862,7 +862,7 @@ for (const width of [1100, 390, 320]) for (const sponsored of [false, true]) tes
   const steady = async () => expect.soft((await composer.boundingBox()).height).toBe(height)
   try {
     await composer.getByRole('button', { name: '[ post ]', exact: true }).click()
-    await expect(status).toContainText(sponsored ? 'sign in your wallet' : 'confirm in your wallet')
+    await expect(status).toContainText(sponsored ? 'approve in your wallet' : 'confirm in your wallet')
     const ring = () => status.evaluate(el => getComputedStyle(el, '::before').visibility)
     await page.clock.runFor(299)
     expect(await ring()).toBe('hidden')

@@ -8,3 +8,9 @@ export function isMobile(): boolean {
     // iPads can report a desktop user agent.
     || (/Macintosh/i.test(nav.userAgent) && nav.maxTouchPoints > 1))
 }
+
+/** iOS Home Screen apps also expose a standalone flag on the navigator. */
+export function isStandalone(): boolean {
+  return matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+}

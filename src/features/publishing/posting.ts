@@ -10,6 +10,7 @@ import { explain } from '../../lib/errors'
 import { awaitPosted, Reverted } from '../../lib/transactions'
 import { integer, snapshots } from '../../lib/api'
 import { fetchContent, hashOf, publishWithRetry, utf8, type Proof } from '../../lib/store'
+import { localPost } from '../../lib/signer'
 import { chainLabel } from '../../lib/chains'
 import { encode, TEXT } from '../../lib/envelope'
 import { deletePending, recordUploaded, savePending, updatePending, type PendingPost, type PostRecord } from './pending'
@@ -54,6 +55,8 @@ export function canForgetFailedPost(post: PendingPost, error: unknown): boolean 
 /** Send and upload, starting the first pass as soon as a transaction is known. */
 export async function publishPost(args: PostArgs): Promise<bigint> {
   const p = args.pending
+  const provider = args.wallet.provider
+  const close = provider && localPost.get(provider)?.(p.key)
   let early: Promise<void> = Promise.resolve()
   try {
     const id = await sendPost(args, (txHash) => { early = uploadPost(p, { txHash }) })
@@ -67,6 +70,8 @@ export async function publishPost(args: PostArgs): Promise<bigint> {
       await deletePending(p.key).catch(() => {})
     }
     throw e
+  } finally {
+    close?.()
   }
 }
 
@@ -115,7 +120,7 @@ async function sendPost(
   let r: { id: bigint; txHash: Hex }
   if (sponsored) {
     // Sign, hand to the relayer, then treat its transaction as our own.
-    onNote('sign in your wallet…')
+    onNote('approve in your wallet…')
     const signed = await signPost(provider, account, chain, args)
     // Kept with the saved bytes: recovery resends this same signature
     // instead of asking for a new one.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMobile, isStandalone } from '../lib/device'
   import { explain } from '../lib/errors'
   import type { ChainInfo } from '../lib/types'
   import type { WalletChoice } from '../lib/remote-wallet'
@@ -40,6 +41,9 @@
       {#each wallet.choices as choice}
         <button onclick={() => connect(choice)}>{wallet.choiceName(choice)}</button>
       {/each}
+      {#if import.meta.env.WALLET_INSTALLED && window.top === window && isMobile() && !isStandalone()}
+        <p class="dim small">using the built-in wallet? open blohard from its home screen icon.</p>
+      {/if}
     </div>
   </dialog>
 {/if}
