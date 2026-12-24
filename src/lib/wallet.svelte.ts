@@ -301,10 +301,12 @@ export class Wallet {
   }
 
   choiceName(choice: WalletChoice): string {
-    if (choice === 'browser') return 'browser wallet'
     if (choice === 'mobile') return this.names.mobile ?? 'wallet app'
     if (choice === 'coinbase') return this.names.coinbase ?? 'Coinbase Wallet · passkey'
-    return `${this.browsers.find(b => b.id === choice)?.name ?? 'unavailable wallet'} · browser wallet`
+    const found = this.browsers.find(b => b.id === choice)
+    const provider = choice === 'browser' ? this.injectedProvider() : found?.provider
+    const label = provider && localSend.has(provider) ? 'built-in wallet' : 'browser wallet'
+    return choice === 'browser' ? label : `${found?.name ?? 'unavailable wallet'} · ${label}`
   }
 
   get canConnect(): boolean {

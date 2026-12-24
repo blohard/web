@@ -47,7 +47,7 @@
       </li>
     </ul>
     <p>
-      open blohard from its home screen icon. tap <b>connect wallet</b> and choose <b>blohard · browser wallet</b>.
+      open blohard from its home screen icon. tap <b>connect wallet</b> and choose <b>blohard · built-in wallet</b>.
       you’ll need a compatible passkey. keep your recovery words or private key backed up offline.
     </p>
   {/if}

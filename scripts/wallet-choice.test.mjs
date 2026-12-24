@@ -109,6 +109,20 @@ function announce(win, details, provider) {
   win.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { info: details, provider } }))
 }
 
+test('only a registered local provider is labelled as built in', async t => {
+  storage(t)
+  const win = browserWindow(t)
+  const { localSend } = await load('lib/signer.ts')
+  const local = remote(address('11')), other = remote(address('22'))
+  localSend.set(local.provider, local.provider.request)
+  const w = new Wallet(local.provider, 50, 0)
+  assert.equal(w.choiceName('browser'), 'built-in wallet')
+  announce(win, info(1, 'blohard', 'social.blohard.wallet'), local.provider)
+  announce(win, info(2, 'blohard', 'social.blohard.wallet'), other.provider)
+  assert.equal(w.choiceName(w.choices[0]), 'blohard · built-in wallet')
+  assert.equal(w.choiceName(w.choices[1]), 'blohard · browser wallet')
+})
+
 test('discovery selects the named provider, deduplicates announcements and ignores other wallet events', async t => {
   storage(t)
   const win = browserWindow(t), first = remote(address('11')), mm = remote(address('22'))
