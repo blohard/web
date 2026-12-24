@@ -7,6 +7,7 @@ import { browserWallet, rememberTabAccount, tabAccount, type BrowserWallet } fro
 import { WalletConnectionError } from './errors'
 import type { RemoteWallet, RemoteWalletKind, WalletChoice, WalletFactories } from './remote-wallet'
 import { sameAddress } from './format'
+import { localSend, localSetupTimeoutMs } from './signer'
 import { withTimeout } from '../shared/with-timeout'
 import { readJSON, writeJSON } from './storage'
 import type { ChainInfo, Eip1193Provider } from './types'
@@ -466,6 +467,10 @@ export class Wallet {
   /** How long a connect prompt may go unanswered before the button is offered again. */
   connectTimeoutMs = 120_000
 
+  private accountTimeout(p: Eip1193Provider): number {
+    return localSend.has(p) ? localSetupTimeoutMs : this.connectTimeoutMs
+  }
+
   /** Connecting is the sign-in: there is no server session to create. */
   async connect(chain?: ChainInfo, choice: WalletChoice | undefined = this.remoteKind ?? this.browserChoice ?? this.choices[0]): Promise<void> {
     await this.prompt(async (p) => {
@@ -477,7 +482,7 @@ export class Wallet {
         let accounts: string[]
         try {
           accounts = (await withTimeout(this.remote ? this.remote.connect(chain)
-            : p.request({ method: 'eth_requestAccounts' }), this.connectTimeoutMs,
+            : p.request({ method: 'eth_requestAccounts' }), this.accountTimeout(p),
             () => new Error('the wallet did not answer. try connecting again'))) as string[]
         } catch (error) { throw new WalletConnectionError('account access', error) }
         const account = accounts.length ? getAddress(accounts[0]) : null
@@ -552,7 +557,8 @@ export class Wallet {
    * a later approval still arrives as chainChanged.
    */
   private answered(p: Eip1193Provider, request: Parameters<Eip1193Provider['request']>[0]): Promise<unknown> {
-    return withTimeout(p.request(request), this.connectTimeoutMs,
+    const ms = request.method === 'eth_requestAccounts' ? this.accountTimeout(p) : this.connectTimeoutMs
+    return withTimeout(p.request(request), ms,
       () => new Error('the wallet did not answer. open it, finish or dismiss its request, and try again'))
   }
 

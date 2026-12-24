@@ -423,6 +423,25 @@ test('a wallet that blinks out on return still reports the network it changed to
   assert.equal(w.chainId, 1, 'the network read on return is applied')
 })
 
+test('only registered local wallets get extra time to set up and verify their backup', async () => {
+  const { localSend } = await load('lib/signer.ts')
+  const provider = {
+    on: () => {},
+    async request({ method }) {
+      if (method === 'eth_chainId') return chainHex()
+      if (method === 'eth_accounts') return []
+      await new Promise(resolve => setTimeout(resolve, 40))
+      return [author]
+    },
+  }
+  const w = new Wallet(provider)
+  w.connectTimeoutMs = 5
+  await assert.rejects(w.connect(), /did not answer/)
+  localSend.set(provider, provider.request)
+  await w.connect()
+  assert.equal(w.account, author)
+})
+
 test('a chain read that hangs after an approval or a switch gives the button back', async () => {
   const hangs = (answers) => ({ on: () => {}, request: ({ method }) => method in answers ? Promise.resolve(answers[method]) : new Promise(() => {}) })
   const connecting = new Wallet(hangs({ eth_requestAccounts: [author], eth_accounts: [] }))

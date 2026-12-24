@@ -37,6 +37,9 @@ const QUICK_READS = new Set(['eth_chainId', 'eth_accounts', 'eth_blockNumber', '
 type LocalSend = (args: Parameters<Eip1193Provider['request']>[0], beforeBroadcast: () => Promise<void>) => Promise<unknown>
 export const localSend = new WeakMap<Eip1193Provider, LocalSend>()
 
+// Setting up a local account includes writing down and verifying a backup.
+export const localSetupTimeoutMs = 10 * 60_000
+
 /** `provider`, with bounded reads and every signing request checked against `account` first. */
 export function guarded(provider: Eip1193Provider, account: Address, beforeSend?: () => Promise<void>): Eip1193Provider {
   return {
