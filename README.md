@@ -74,7 +74,11 @@ Follow the owner of the behavior when placing a change. A feature can import
 another feature directly; there are no barrel files or extra facade layers.
 [STATE.md](STATE.md) is the reference for lifetimes, recovery and display rules.
 
-## Installed app icon
+## Installed app
+
+The page declares light and dark theme colors in `index.html`. Android Chrome
+can use just the installed manifest color for the gesture bar. Keep both the
+manifest theme and launch background in sync with the dark `--bg` in `src/app.css`.
 
 `index.html` links `public/manifest.webmanifest`. Its ordinary 192px and 512px
 icons use the existing whale avatar. Android uses the separate opaque maskable
